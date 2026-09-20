@@ -4,7 +4,7 @@
 		onLeagueChange: (league: string) => void;
 	};
 
-	const leagues = ['Runes of Aldur', 'HC Runes of Aldur', 'Standard', 'Hardcore'] as const;
+	const leagues = ['Forbidden Rites', 'HC Forbidden Rites','Runes of Aldur', 'HC Runes of Aldur', 'Standard', 'Hardcore'] as const;
 	let { selectedLeague, onLeagueChange }: Props = $props();
 
 	function handleChange(event: Event) {
