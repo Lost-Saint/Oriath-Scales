@@ -1,5 +1,4 @@
 import type { StatGroup, StatOption } from '#lib/types/stats.types.js';
-import { attempt } from '#lib/utils/attempt.js';
 
 function isStatsApiResponse(data: unknown): data is { result: StatGroup[]; error?: string } {
 	return (
@@ -122,12 +121,7 @@ class StatsManager {
 	}
 
 	private async fetchStatsFromAPI(): Promise<Response> {
-		const [fetchError, response] = await attempt(fetch('/api/poe/stats'));
-
-		if (fetchError) {
-			throw new Error(`Network failed: ${fetchError.message}`);
-		}
-
+		const response = await fetch('/api/poe/stats');
 		if (!response.ok) {
 			throw new Error(`Server error: ${response.status}`);
 		}
@@ -138,11 +132,7 @@ class StatsManager {
 	private async parseStatsResponse(
 		response: Response
 	): Promise<{ result: StatGroup[]; error?: string }> {
-		const [jsonError, data] = await attempt(response.json());
-
-		if (jsonError) {
-			throw new Error('Bad JSON from server');
-		}
+		const data: unknown = await response.json();
 
 		// Type validation instead of assertion
 		if (!isStatsApiResponse(data)) {
