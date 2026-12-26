@@ -1,6 +1,5 @@
 import type { StatGroup, StatOption } from '#lib/types/stats.types.js';
 import { attempt } from '#lib/utils/attempt.js';
-import Fuse from 'fuse.js';
 
 function isStatsApiResponse(data: unknown): data is { result: StatGroup[]; error?: string } {
 	return (
@@ -44,9 +43,15 @@ interface OptimizedStatsCache {
 	timestamp: number;
 }
 
+export interface StatFilter {
+	id: string;
+	value: { min: number } | { max: number };
+}
+
 interface StatSearchConfiguration {
 	normalizedMap: Map<string, StatOption>;
-	fuseInstance: Fuse<StatOption> | null;
+	/** Looser wording -> stat. Null when several different stats share that wording. */
+	variantMap: Map<string, StatOption | null>;
 }
 
 const MODIFIER_MARKER_TO_NAMESPACE: Record<string, string> = {
@@ -73,12 +78,9 @@ function requestedNamespace(statText: string): string {
 
 class StatsManager {
 	private cache: OptimizedStatsCache | null = null;
-	private lastFetchAttempt = 0;
 	private fetchPromise: Promise<StatOption[]> | null = null;
 
-	private readonly CACHE_RETRY_INTERVAL = 60000; // 1 minute
 	private readonly CACHE_TTL = 300000; // 5 minutes
-	private readonly FUSE_THRESHOLD = 0.6;
 
 	async fetchStats(): Promise<StatOption[]> {
 		if (this.fetchPromise) {
@@ -89,14 +91,6 @@ class StatsManager {
 			return this.cache.allStats;
 		}
 
-		const now = Date.now();
-		const timeSinceLastTry = now - this.lastFetchAttempt;
-
-		if (timeSinceLastTry < this.CACHE_RETRY_INTERVAL && !this.cache) {
-			throw new Error('Stats cache is unavailable. Please try again later.');
-		}
-
-		this.lastFetchAttempt = now;
 		this.fetchPromise = this.doFetchStats();
 
 		try {
@@ -122,7 +116,7 @@ class StatsManager {
 	}
 
 	private async fetchStatsFromAPI(): Promise<Response> {
-		const [fetchError, response] = await attempt(fetch('/api/poe/stats', { cache: 'force-cache' }));
+		const [fetchError, response] = await attempt(fetch('/api/poe/stats'));
 
 		if (fetchError) {
 			throw new Error(`Network failed: ${fetchError.message}`);
@@ -215,25 +209,25 @@ class StatsManager {
 
 	private createSearchConfiguration(stats: StatOption[]): StatSearchConfiguration {
 		const normalizedMap = new Map<string, StatOption>();
+		const variantMap = new Map<string, StatOption | null>();
 
 		for (const stat of stats) {
 			const normalized = normalizeStatText(stat.text);
 			if (normalized && !normalizedMap.has(normalized)) {
 				normalizedMap.set(normalized, stat);
+
+				const variant = toVariantKey(normalized);
+				variantMap.set(variant, variantMap.has(variant) ? null : stat);
 			}
 		}
 
 		return {
 			normalizedMap,
-			fuseInstance: stats.length > 0 ? this.createFuseInstance(stats) : null
+			variantMap
 		};
 	}
 
-	findStatId(statText: string): string | null {
-		if (!statText || typeof statText !== 'string') {
-			return null;
-		}
-
+	buildStatFilter(statText: string): StatFilter | null {
 		if (!this.cache) {
 			console.error('Stats cache not ready');
 			return null;
@@ -246,21 +240,33 @@ class StatsManager {
 
 		const namespace = requestedNamespace(statText);
 		const searchConfig = this.getSearchConfiguration(namespace);
+		const value = extractValue(statText);
 
-		const exactMatch = searchConfig.normalizedMap.get(cleanInput);
-		if (exactMatch) {
-			this.logMatch('Exact match found', cleanInput, exactMatch, namespace);
-			return exactMatch.id;
+		const match = this.findMatch(cleanInput, searchConfig);
+		if (match) {
+			this.logMatch(cleanInput, match, namespace);
+			return { id: match.id, value: { min: value } };
 		}
 
-		const fuzzyMatch = this.findFuzzyMatch(cleanInput, searchConfig.fuseInstance);
-		if (fuzzyMatch) {
-			this.logMatch('Fuzzy match found', cleanInput, fuzzyMatch, namespace, fuzzyMatch.score);
-			return fuzzyMatch.id;
+		// The trade API lists most stats only as "increased"/"more", so "15% reduced X" has to be
+		// searched as "at most -15% increased X".
+		const inverse = invertStatText(cleanInput);
+		const inverseMatch = inverse ? this.findMatch(inverse, searchConfig) : null;
+		if (inverseMatch) {
+			this.logMatch(cleanInput, inverseMatch, namespace);
+			return { id: inverseMatch.id, value: { max: -value } };
 		}
 
 		this.logNoMatch(cleanInput, namespace, searchConfig.normalizedMap.size);
 		return null;
+	}
+
+	private findMatch(cleanInput: string, config: StatSearchConfiguration): StatOption | null {
+		return (
+			config.normalizedMap.get(cleanInput) ??
+			config.variantMap.get(toVariantKey(cleanInput)) ??
+			null
+		);
 	}
 
 	private getSearchConfiguration(namespace: string): StatSearchConfiguration {
@@ -269,41 +275,6 @@ class StatsManager {
 		}
 
 		return this.cache.statsByNamespace.get(namespace) ?? this.cache.fallbackSearch;
-	}
-
-	private findFuzzyMatch(
-		cleanInput: string,
-		fuseInstance: Fuse<StatOption> | null
-	): (StatOption & { score?: number }) | null {
-		if (!fuseInstance) return null;
-
-		const searchResults = fuseInstance.search(cleanInput);
-		const bestResult = searchResults[0];
-
-		if (bestResult && bestResult.score !== undefined && bestResult.score < this.FUSE_THRESHOLD) {
-			return { ...bestResult.item, score: bestResult.score };
-		}
-
-		return null;
-	}
-
-	private createFuseInstance(stats: StatOption[]): Fuse<StatOption> {
-		return new Fuse(stats, {
-			keys: ['text'],
-			includeScore: true,
-			threshold: this.FUSE_THRESHOLD,
-			distance: 300,
-			ignoreLocation: true,
-			minMatchCharLength: 3,
-			useExtendedSearch: true,
-			getFn: (obj, path) => {
-				if (path === 'text' && typeof obj.text === 'string') {
-					return normalizeStatText(obj.text);
-				}
-				const value = obj[path as keyof StatOption];
-				return value != null ? String(value) : '';
-			}
-		});
 	}
 
 	private isCacheValid(): boolean {
@@ -315,25 +286,15 @@ class StatsManager {
 	}
 
 	// Logging methods
-	private logMatch(
-		type: string,
-		input: string,
-		match: StatOption,
-		namespace: string,
-		score?: number
-	): void {
+	private logMatch(input: string, match: StatOption, namespace: string): void {
 		if (process.env.NODE_ENV === 'development') {
-			const logData: Record<string, unknown> = {
+			console.debug('Match found', {
 				input: this.sanitizeForLogging(input),
 				match: this.sanitizeForLogging(match.text),
 				id: match.id,
 				type: match.type,
 				namespace
-			};
-			if (score !== undefined) {
-				logData.score = score;
-			}
-			console.debug(type, logData);
+			});
 		}
 	}
 
@@ -356,7 +317,9 @@ const statsManager = new StatsManager();
 
 // Public API exports
 export const fetchStats = (): Promise<StatOption[]> => statsManager.fetchStats();
-export const findStatId = (statText: string): string | null => statsManager.findStatId(statText);
+/** Builds the trade API filter for an item's modifier line, or null if the stat isn't searchable. */
+export const buildStatFilter = (statText: string): StatFilter | null =>
+	statsManager.buildStatFilter(statText);
 
 export function normalizeStatText(text: string): string {
 	if (!text || typeof text !== 'string') {
@@ -381,13 +344,21 @@ export function normalizeStatText(text: string): string {
 		.trim();
 }
 
-// Value extraction utility
-export function extractValue(statText: string): number {
-	if (!statText || typeof statText !== 'string') {
-		return 0;
-	}
+/** Ignores singular/plural and "an additional" vs "# additional" differences. */
+function toVariantKey(normalized: string): string {
+	return normalized
+		.replace(/\ban? additional\b/g, '# additional')
+		.replace(/\b([a-z]{3,})s\b/g, '$1');
+}
 
-	const matches = statText.match(/([+-]?\d+\.?\d*)/g);
-	if (!matches) return 0;
-	return parseFloat(matches[0]);
+function invertStatText(normalized: string): string | null {
+	if (/\breduced\b/.test(normalized)) return normalized.replace(/\breduced\b/, 'increased');
+	if (/\bless\b/.test(normalized)) return normalized.replace(/\bless\b/, 'more');
+	return null;
+}
+
+function extractValue(statText: string): number {
+	const match = statText.match(/[+-]?\d+\.?\d*/);
+	if (match) return parseFloat(match[0]);
+	return /\ban? additional\b/i.test(statText) ? 1 : 0;
 }

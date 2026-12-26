@@ -58,7 +58,8 @@ async function parseTradeResponse(response: Response, url: string): Promise<Trad
 
 export async function searchPoETrades(request: TradeSearchRequest): Promise<{
 	response: Response;
-	data: TradeApiResponse;
+	/** Null when the trade API answered with an error status; see `response`. */
+	data: TradeApiResponse | null;
 	metadata: {
 		searchUrl: string;
 		requestTime: number;
@@ -78,10 +79,10 @@ export async function searchPoETrades(request: TradeSearchRequest): Promise<{
 	const response = await makeTradeRequest(searchUrl, requestBody);
 	const requestTime = Date.now() - startTime;
 
+	const metadata = { searchUrl, requestTime, league: request.league, querySize };
+
 	if (!response.ok) {
-		throw new Error(
-			`Trade API request failed with status ${response.status} (${response.statusText})`
-		);
+		return { response, data: null, metadata };
 	}
 
 	const [parseError, data] = await attempt(parseTradeResponse(response, searchUrl));
@@ -118,16 +119,7 @@ export async function searchPoETrades(request: TradeSearchRequest): Promise<{
 		url: searchUrl
 	});
 
-	return {
-		response,
-		data,
-		metadata: {
-			searchUrl,
-			requestTime,
-			league: request.league,
-			querySize
-		}
-	};
+	return { response, data, metadata };
 }
 
 function buildSearchUrl(league: string): string {

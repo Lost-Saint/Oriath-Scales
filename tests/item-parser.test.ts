@@ -39,3 +39,26 @@ Cannot be Frozen`);
 
 	assert.deepEqual(item.stats, ['Cannot be Frozen']);
 });
+
+test('ignores item status lines and reminder text', () => {
+	const item = parseItemText(
+		[
+			'Item Class: Rings',
+			'Rarity: Rare',
+			'Doom Band',
+			'Ruby Ring',
+			'--------',
+			'Item Level: 80',
+			'--------',
+			'+10 to Strength',
+			'(Leech recovers over time)',
+			'--------',
+			'Twice Corrupted',
+			'--------',
+			'Sanctified',
+			'--------',
+			'Fractured Item'
+		].join('\n')
+	);
+	assert.deepEqual(item.stats, ['+10 to Strength']);
+});

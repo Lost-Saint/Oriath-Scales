@@ -26,7 +26,7 @@ export class RateLimitService {
 	private state: RateLimitState;
 
 	constructor(tiers?: RateLimitTier[]) {
-		this.state = { tiers: tiers || createDefaultTiers() };
+		this.state = { tiers: tiers || createDefaultTiers(), restrictedUntil: 0 };
 	}
 
 	private updateTier = (tier: RateLimitTier): void => {
@@ -45,7 +45,8 @@ export class RateLimitService {
 		this.updateAllTiers();
 		const now = Date.now();
 
-		return this.state.tiers
+		const restriction = this.state.restrictedUntil - now;
+		const tiers = this.state.tiers
 			.map((tier, i) => {
 				const remaining = Math.max(0, tier.max - tier.hits);
 				const timeLeft = Math.max(0, tier.period - (now - tier.lastUpdated));
@@ -53,19 +54,22 @@ export class RateLimitService {
 				return `Tier ${i + 1}: ${remaining}/${tier.max} (${status})`;
 			})
 			.join(' | ');
+
+		return restriction > 0 ? `Restricted for ${formatTime(restriction)} | ${tiers}` : tiers;
 	}
 
 	checkAndIncrementLimit(): RateLimitCheck {
 		this.updateAllTiers();
 
-		// Find the shortest wait time among exceeded tiers
-		const shortestWait = this.state.tiers
+		// Every exceeded limit has to clear, so wait for the longest one
+		const now = Date.now();
+		const wait = this.state.tiers
 			.filter((tier) => tier.hits >= tier.max)
-			.map((tier) => Math.ceil((tier.period - (Date.now() - tier.lastUpdated)) / 1000))
-			.reduce((min, wait) => Math.min(min, wait), Infinity);
+			.map((tier) => tier.period - (now - tier.lastUpdated))
+			.reduce((max, ms) => Math.max(max, ms), this.state.restrictedUntil - now);
 
-		if (shortestWait < Infinity) {
-			return { allowed: false, timeToWait: shortestWait };
+		if (wait > 0) {
+			return { allowed: false, timeToWait: Math.ceil(wait / 1000) };
 		}
 
 		// Increment all tiers
@@ -112,14 +116,7 @@ export class RateLimitService {
 	};
 
 	setRestriction(seconds: number = 60): void {
-		const now = Date.now();
-		const restrictionPeriod = seconds * 1000;
-
-		this.state.tiers.forEach((tier) => {
-			tier.hits = tier.max;
-			tier.lastUpdated = now;
-			tier.period = Math.max(tier.period, restrictionPeriod);
-		});
+		this.state.restrictedUntil = Math.max(this.state.restrictedUntil, Date.now() + seconds * 1000);
 	}
 }
 
