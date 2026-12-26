@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { browser } from '$app/env';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
 	const online = browser ? navigator.onLine : true;
@@ -9,23 +10,12 @@
 	<title>{page.status}</title>
 </svelte:head>
 
-<div class="container">
+<div>
 	{#if online}
 		{#if page.status === 404}
 			<h1>Not found!</h1>
-			<p>Blame the squirrels!</p>
-			<p>
-				If you were expecting to find something here, please drop by Github and let us know, or
-				raise an issue on
-				<a
-					href="https://github.com/Lost-Saint/Oriath-Scales"
-					target="_blank"
-					rel="noopener noreferrer"
-					aria-label="View source code on GitHub"
-				>
-					GitHub
-				</a>. Thanks!
-			</p>
+			<p>Blame the exiles!</p>
+			<p><a href={resolve('/')}>Back to the price checker</a></p>
 		{:else}
 			<h1>Yikes!</h1>
 			<p>Something went wrong when we tried to render this page.</p>
@@ -54,27 +44,19 @@
 </div>
 
 <style>
-	.container {
-		padding: 60px 32px 60px 32px;
-		height: 100%;
-	}
-	h1,
-	p {
-		margin: 0 auto;
-	}
 	h1 {
-		font-size: 2.8em;
-		font-weight: 300;
-		margin: 0 0 0.5em 0;
+		margin-bottom: 1rem;
 	}
 	p {
-		margin: 1em auto;
+		margin: 1rem 0;
+	}
+	a {
+		color: var(--primary-accent);
 	}
 	.error {
+		padding: 0.75rem 1rem;
 		background-color: var(--primary-bg);
-		color: white;
-		padding: 12px 16px;
-		font: 600 16px/1.7 var(--font-mono);
-		border-radius: 2px;
+		border-radius: var(--radius);
+		font-family: var(--font-mono);
 	}
 </style>
