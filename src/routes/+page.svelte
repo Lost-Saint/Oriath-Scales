@@ -3,7 +3,8 @@
 	import LeagueSelector from '$lib/components/LeagueSelector.svelte';
 	import Tip from '$lib/components/tip.svelte';
 
-	let selectedLeague = $state('Runes of Aldur');
+	let { data } = $props();
+	let selectedLeague = $derived(data.defaultLeague);
 
 	function handleLeagueChange(league: string) {
 		selectedLeague = league;
@@ -11,7 +12,7 @@
 </script>
 
 <section class="full-width flow top">
-	<LeagueSelector {selectedLeague} onLeagueChange={handleLeagueChange} />
+	<LeagueSelector leagues={data.leagues} {selectedLeague} onLeagueChange={handleLeagueChange} />
 
 	<div class="content-wrapper">
 		<div class="main-content">

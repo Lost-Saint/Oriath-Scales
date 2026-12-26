@@ -1,11 +1,11 @@
 <script lang="ts">
 	type Props = {
+		leagues: readonly string[];
 		selectedLeague: string;
 		onLeagueChange: (league: string) => void;
 	};
 
-	const leagues = ['Forbidden Rites', 'HC Forbidden Rites','Runes of Aldur', 'HC Runes of Aldur', 'Standard', 'Hardcore'] as const;
-	let { selectedLeague, onLeagueChange }: Props = $props();
+	let { leagues, selectedLeague, onLeagueChange }: Props = $props();
 
 	function handleChange(event: Event) {
 		const target = event.currentTarget;
