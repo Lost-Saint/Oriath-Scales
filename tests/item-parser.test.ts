@@ -23,7 +23,14 @@ test('parses PoE 2 advanced-copy item text', async () => {
 			'+26(26-30)% to Cold Resistance',
 			'18(15-19)% increased Critical Damage Bonus',
 			'+13(13-16) to Intelligence'
-		]
+		],
+		properties: {
+			'Item Class': 'Gloves',
+			Rarity: 'Rare',
+			'Energy Shield': '34',
+			Requires: 'Level 45, 56 Int',
+			Sockets: 'S'
+		}
 	});
 });
 

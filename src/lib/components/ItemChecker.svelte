@@ -2,13 +2,18 @@
 	import { onMount } from 'svelte';
 	import { fetchStats } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
+	import { buildTradeQuery, createItemSearch } from '#lib/utils/trade-query.js';
 	import {
-		buildTradeQuery,
-		getRequiredMatches,
-		isSearchedByStats,
-		matchStats,
-		type SearchableStat
-	} from '#lib/utils/trade-query.js';
+		DEFAULT_SETTINGS,
+		loadSavedSearches,
+		MAX_SAVED_SEARCHES,
+		ROLL_TOLERANCES,
+		storeSavedSearches,
+		type SavedSearch,
+		type SearchSettings
+	} from '#lib/utils/saved-searches.js';
+	import SavedSearches from '#lib/components/SavedSearches.svelte';
+	import StatPicker from '#lib/components/StatPicker.svelte';
 	import { ITEM_CLASS_MAP } from '#lib/constants/item-class-map.js';
 
 	type Props = {
@@ -20,17 +25,21 @@
 	let itemText = $state('');
 	let error = $state<string | null>(null);
 	let loading = $state(false);
-	let includeItemLevel = $state(false);
 	let statsStatus = $state<'loading' | 'ready' | 'failed'>('loading');
 	let blockedTradeUrl = $state<string | null>(null);
 	let itemDisplayHtml = $state('');
-	let requiredStats = $state.raw<SearchableStat[]>([]);
+	let settings = $state<SearchSettings>({ ...DEFAULT_SETTINGS });
+	let savedSearches = $state.raw<SavedSearch[]>([]);
 
 	const parsedItem = $derived(parseItemText(itemText));
-	const matchedStats = $derived(
-		statsStatus === 'ready' ? matchStats(parsedItem) : { stats: [], skippedStats: [] }
+	const itemSearch = $derived(
+		statsStatus === 'ready' && itemText.trim()
+			? createItemSearch(parsedItem, {
+					rollTolerance: settings.rollTolerance,
+					combineResistances: settings.combineResistances
+				})
+			: null
 	);
-	const canPickStats = $derived(isSearchedByStats(parsedItem) && matchedStats.stats.length > 1);
 
 	async function loadStats() {
 		statsStatus = 'loading';
@@ -48,12 +57,13 @@
 
 	onMount(() => {
 		void loadStats();
+		savedSearches = loadSavedSearches();
 	});
 
 	async function handleSearch() {
 		blockedTradeUrl = null;
 
-		if (!itemText.trim()) {
+		if (!itemSearch) {
 			error = 'Please paste an item first';
 			return;
 		}
@@ -67,7 +77,7 @@
 				return;
 			}
 
-			const query = buildTradeQuery(parsedItem, matchedStats, { includeItemLevel, requiredStats });
+			const query = buildTradeQuery(parsedItem, itemSearch, settings);
 
 			if (!query) {
 				error = 'No valid stats found to search for';
@@ -159,16 +169,39 @@
 		);
 	}
 
-	/** Hides advanced-copy roll ranges, e.g. 104(100-119) */
-	function formatStat(text: string): string {
-		return text.replace(/(\d)\([^)]*\)/g, '$1');
-	}
-
 	function setItemText(text: string) {
 		itemText = text;
-		requiredStats = [];
+		settings.ticked = [];
+		settings.minimums = {};
 		blockedTradeUrl = null;
 		if (statsStatus !== 'failed') error = null;
+	}
+
+	function updateSavedSearches(searches: SavedSearch[]) {
+		savedSearches = searches;
+		if (!storeSavedSearches(searches)) {
+			error = "Your browser didn't let us keep your saved searches after you leave this page";
+		}
+	}
+
+	function saveSearch() {
+		const { name, baseType, itemClass } = parsedItem;
+		const search: SavedSearch = {
+			id: `${Date.now()}`,
+			name: [...new Set([name, baseType])].filter(Boolean).join(', ') || itemClass || 'Item',
+			itemText,
+			settings: $state.snapshot(settings)
+		};
+		// Saving the same search twice only moves it to the top
+		const contents = ({ itemText, settings }: SavedSearch) => JSON.stringify([itemText, settings]);
+		const others = savedSearches.filter((saved) => contents(saved) !== contents(search));
+		updateSavedSearches([search, ...others].slice(0, MAX_SAVED_SEARCHES));
+	}
+
+	function openSavedSearch(search: SavedSearch) {
+		setItemText(search.itemText);
+		itemDisplayHtml = formatItemText(search.itemText);
+		settings = structuredClone(search.settings);
 	}
 
 	function handlePaste(e: ClipboardEvent) {
@@ -218,59 +251,46 @@
 		</div>
 	{/if}
 
-	{#if canPickStats}
-		<fieldset class="stat-picker">
-			<legend>Which stats matter?</legend>
-			<p class="stat-picker-hint" id="stat-picker-hint" aria-live="polite">
-				{#if requiredStats.length > 0}
-					Listings must have {requiredStats.length === 1
-						? 'the ticked stat'
-						: `all ${requiredStats.length} ticked stats`}. The rest are ignored.
-				{:else}
-					Tick the ones a listing must have, or leave them all empty to match
-					{matchedStats.stats.length === 2
-						? 'both'
-						: `any ${getRequiredMatches(matchedStats.stats.length)} of ${matchedStats.stats.length}`}.
-				{/if}
-			</p>
-			{#each matchedStats.stats as stat (stat)}
-				<label class="stat-option">
-					<input
-						type="checkbox"
-						bind:group={requiredStats}
-						value={stat}
-						aria-describedby="stat-picker-hint"
-					/>
-					{formatStat(stat.text)}
-				</label>
-			{/each}
-		</fieldset>
+	{#if itemSearch && itemSearch.options.length > 0}
+		<StatPicker
+			search={itemSearch}
+			bind:ticked={settings.ticked}
+			bind:minimums={settings.minimums}
+		/>
 	{/if}
 
-	{#if matchedStats.skippedStats.length > 0}
+	{#if itemSearch && itemSearch.skippedStats.length > 0}
 		<div class="notice" role="status">
 			<p>These lines couldn't be matched, so they aren't part of the search:</p>
 			<ul>
-				{#each matchedStats.skippedStats as stat, i (i)}
+				{#each itemSearch.skippedStats as stat, i (i)}
 					<li>{stat}</li>
 				{/each}
 			</ul>
 		</div>
 	{/if}
 
-	<div class="option-container">
-		<span id="includeItemLevel-label" class="option-label">Include item level in search</span>
-		<button
-			role="switch"
-			id="includeItemLevel"
-			aria-checked={includeItemLevel}
-			aria-labelledby="includeItemLevel-label"
-			class={['toggle-switch', { active: includeItemLevel }]}
-			onclick={() => (includeItemLevel = !includeItemLevel)}
-		>
-			<span class="toggle-knob"></span>
-		</button>
+	<div class="settings">
+		<label class="setting">
+			<span>Sellers</span>
+			<select bind:value={settings.seller}>
+				<option value="available">Instant buyout and in person</option>
+				<option value="securable">Instant buyout only</option>
+				<option value="online">In person only</option>
+			</select>
+		</label>
+		<label class="setting">
+			<span>Rolls</span>
+			<select bind:value={settings.rollTolerance} onchange={() => (settings.minimums = {})}>
+				{#each ROLL_TOLERANCES as { percent, label } (percent)}
+					<option value={percent}>{label}</option>
+				{/each}
+			</select>
+		</label>
 	</div>
+
+	{@render toggle('Combine elemental resistances', 'combineResistances')}
+	{@render toggle('Include item level in search', 'includeItemLevel')}
 
 	<button
 		class="search-button"
@@ -296,7 +316,36 @@
 			Search on PoE Trade
 		{/if}
 	</button>
+
+	{#if itemSearch}
+		<button class="save-button" type="button" onclick={saveSearch}>Save this search</button>
+	{/if}
+
+	{#if savedSearches.length > 0}
+		<SavedSearches
+			searches={savedSearches}
+			onOpen={openSavedSearch}
+			onDelete={({ id }) => updateSavedSearches(savedSearches.filter((search) => search.id !== id))}
+		/>
+	{/if}
 </div>
+
+{#snippet toggle(label: string, setting: 'combineResistances' | 'includeItemLevel')}
+	<div class="option-container">
+		<span id={`${setting}-label`} class="option-label">{label}</span>
+		<button
+			role="switch"
+			type="button"
+			id={setting}
+			aria-checked={settings[setting]}
+			aria-labelledby={`${setting}-label`}
+			class={['toggle-switch', { active: settings[setting] }]}
+			onclick={() => (settings[setting] = !settings[setting])}
+		>
+			<span class="toggle-knob"></span>
+		</button>
+	</div>
+{/snippet}
 
 <style>
 	.item-checker {
@@ -371,54 +420,50 @@
 		font-size: var(--font-size-sm);
 	}
 
-	.stat-picker {
-		min-width: 0;
-		margin: 0;
-		padding: 0.75rem;
-		background-color: var(--ui-element-bg);
-		border: 1px solid var(--ui-border);
-		border-radius: 0.5rem;
-		font-family: var(--font-secondary);
+	.settings {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+		gap: 0.75rem;
+	}
+
+	.setting {
+		display: grid;
+		gap: 0.25rem;
+		color: var(--text-secondary);
 		font-size: var(--font-size-sm);
 	}
 
-	.stat-picker legend {
-		padding: 0 0.25rem;
-		color: var(--text-accent);
-		font-weight: var(--fw-medium);
-	}
-
-	.stat-picker-hint {
-		margin: 0 0 0.5rem;
-		color: var(--text-secondary);
-	}
-
-	.stat-option {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		min-height: 2.5rem;
-		padding: 0.25rem 0.5rem;
-		border-radius: 0.375rem;
+	.setting select {
+		width: 100%;
+		min-height: 2.75rem;
+		padding: 0.5rem 0.75rem;
+		border: 1px solid var(--ui-border);
+		border-radius: 0.5rem;
+		background-color: var(--ui-element-bg);
+		color: var(--text-primary);
+		font: 1rem var(--font-secondary);
 		cursor: pointer;
 	}
 
-	.stat-option:hover {
-		background-color: var(--ui-hover-bg);
-	}
-
-	.stat-option input {
-		flex-shrink: 0;
-		width: 1.125rem;
-		height: 1.125rem;
-		margin: 0;
-		accent-color: var(--primary-accent);
-		cursor: pointer;
-	}
-
-	.stat-option input:focus-visible {
+	.setting select:focus-visible,
+	.save-button:focus-visible {
 		outline: 2px solid var(--primary-accent);
 		outline-offset: 2px;
+	}
+
+	.save-button {
+		min-height: 2.75rem;
+		border: 1px solid var(--ui-border);
+		border-radius: 0.5rem;
+		background: none;
+		color: var(--text-primary);
+		font: inherit;
+		font-size: var(--font-size-sm);
+		cursor: pointer;
+	}
+
+	.save-button:hover {
+		background-color: var(--ui-hover-bg);
 	}
 
 	.notice {
@@ -443,7 +488,7 @@
 	.option-container {
 		display: flex;
 		align-items: center;
-		justify-content: center;
+		justify-content: space-between;
 		gap: 0.75rem;
 		color: var(--text-secondary);
 		padding: 0.25rem 0;
@@ -578,7 +623,7 @@
 
 		@container checker (min-width: 480px) {
 			.option-container {
-				justify-content: flex-end;
+				justify-content: space-between;
 			}
 		}
 	}

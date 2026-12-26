@@ -5,7 +5,6 @@ const NON_MODIFIER_LINES = new Set([
 	'Corrupted',
 	'Twice Corrupted',
 	'Sanctified',
-	'Unidentified',
 	'Mirrored',
 	'Split',
 	'Synthesised Item',
@@ -18,14 +17,32 @@ function valueAfterLabel(line: string, label: string): string {
 	return line.slice(label.length).trim();
 }
 
+/** Usage instructions and status lines printed among the modifiers of some items. */
+const DESCRIPTION =
+	/^(Unidentified|Used when|Can be used in|Place into|Used automatically|Right click|Limited to:)/i;
+
 function isModifierLine(line: string): boolean {
 	return (
 		!SEPARATOR.test(line) &&
 		!line.startsWith('{') &&
 		!/^\(.*\)$/.test(line) && // Reminder text
 		!line.startsWith('Note:') &&
+		!DESCRIPTION.test(line) &&
 		!NON_MODIFIER_LINES.has(line)
 	);
+}
+
+function parseProperties(lines: string[]): Record<string, string> {
+	const properties: Record<string, string> = {};
+	for (const line of lines) {
+		const [, name, value] = line.match(/^([^:]+): (.+)$/) ?? [];
+		if (!name || !value || name in properties) continue;
+		properties[name] = value
+			.replace(/ \((?:augmented|unmet)\)/g, '')
+			.replace(/(\d),(?=\d{3})/g, '$1')
+			.trim();
+	}
+	return properties;
 }
 
 /** Parse text copied from Path of Exile 2, including advanced modifier descriptions. */
@@ -59,7 +76,13 @@ export function parseItemText(text: string): ParsedItem {
 		);
 	}
 
-	const stats = modifierStart >= 0 ? lines.slice(modifierStart + 1).filter(isModifierLine) : [];
+	const stats =
+		modifierStart >= 0
+			? lines
+					.slice(modifierStart + 1)
+					.filter(isModifierLine)
+					.map((line) => line.replace(/\s+—\s+Unscalable Value$/, ''))
+			: [];
 
 	return {
 		itemClass: itemClassLine ? valueAfterLabel(itemClassLine, 'Item Class:') : undefined,
@@ -67,6 +90,7 @@ export function parseItemText(text: string): ParsedItem {
 		stats,
 		rarity,
 		name: identity[0],
-		baseType: identity[1] ?? identity[0]
+		baseType: identity[1] ?? identity[0],
+		properties: parseProperties(lines.slice(0, Math.max(itemLevelIndex, 0)))
 	};
 }
