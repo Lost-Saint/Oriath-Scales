@@ -2,6 +2,8 @@ export interface ParsedItem {
 	itemClass?: string;
 	itemLevel?: number;
 	stats: string[];
+	/** The last section of a unique: flavour text, or its stats when it has no flavour text. */
+	closingLines?: string[];
 	rarity?: string;
 	name?: string;
 	baseType?: string;

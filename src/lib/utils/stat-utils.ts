@@ -77,7 +77,7 @@ function statNamespace(stat: StatOption): string {
 function requestedNamespace(statText: string, category: string): string {
 	if (category === 'sanctum.relic') return 'sanctum';
 	if (/^Grants Skill:/i.test(statText)) return 'skill';
-	if (/^\d+ uses? remaining$/i.test(statText)) return 'pseudo'; // Tablets
+	if (/^\d+ uses? remaining(?: \(implicit\))?$/i.test(statText)) return 'pseudo'; // Tablets
 
 	const marker = statText.match(
 		/\((implicit|fractured|crafted|enchant|rune|augment|desecrated)\)\s*$/i
@@ -389,12 +389,14 @@ function isLocalStat(normalized: string, category: string): boolean {
 	);
 }
 
-/** Removes the ranges shown by advanced copy, e.g. 104(100-119) */
+/** Removes the ranges shown by advanced copy, e.g. 104(100-119) or Gold(Amethyst-Topaz) */
 function removeRollRanges(text: string): string {
-	return text.replace(
-		/([+-]?\d+(?:\.\d+)?)\s*\(\s*[+-]?\d+(?:\.\d+)?(?:\s*-\s*[+-]?\d+(?:\.\d+)?)?\s*\)/g,
-		'$1'
-	);
+	return text
+		.replace(
+			/([+-]?\d+(?:\.\d+)?)\s*\(\s*[+-]?\d+(?:\.\d+)?(?:\s*-\s*[+-]?\d+(?:\.\d+)?)?\s*\)/g,
+			'$1'
+		)
+		.replace(/(?<=[a-z])\([A-Z][a-z]+-[A-Z][a-z]+\)/g, '');
 }
 
 function extractValue(text: string): number | null {

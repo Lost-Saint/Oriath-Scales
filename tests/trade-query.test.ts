@@ -221,12 +221,94 @@ test('searches unique items by name, with stats only when ticked', () => {
 		rarity: 'Unique',
 		name: 'Some Unique',
 		baseType: 'Ruby Ring',
-		stats: ['+50 to maximum Life', 'Flavour text']
+		stats: ['+50 to maximum Life']
 	};
-	const { query, required, most, skippedStats } = search(item);
+	const { query, required, most } = search(item);
 	assert.deepEqual([query?.name, query?.type], ['Some Unique', 'Ruby Ring']);
-	assert.deepEqual([required, most, skippedStats], [[], undefined, []]);
+	assert.deepEqual([required, most], [[], undefined]);
 	assert.equal(search(item, { ticked: ['+50 to maximum Life'] }).required?.length, 1);
+});
+
+test('reports the stats of a unique that have no trade stat, but not its flavour text', async () => {
+	const { skippedStats, options } = search(await parseFixture('poe2-unique-helmet.txt'));
+	assert.deepEqual(skippedStats, ['Require 4(4-2) fewer enemies to be Surrounded']);
+	assert.equal(options.length, 4);
+});
+
+test('tells flavour text from stats when a unique is copied without details', () => {
+	const ring = (...sections: string[][]) =>
+		search(
+			parseItemText(
+				itemText(
+					'Rings',
+					'Unique',
+					['Andvarius', 'Gold Ring'],
+					['Item Level: 74'],
+					['8% increased Rarity of Items found (implicit)'],
+					...sections
+				)
+			)
+		);
+	const stats = ['Some future modifier', '-10% to all Elemental Resistances'];
+	const flavour = ['It is said that the greatest treasure is the one never found.'];
+
+	for (const sections of [[stats, flavour], [stats, flavour, ['Foil Unique']], [stats]]) {
+		const { skippedStats, options } = ring(...sections);
+		assert.deepEqual(skippedStats, ['Some future modifier']);
+		assert.deepEqual(
+			options.map(({ target }) => target.id),
+			['implicit.stat_3917489142', 'explicit.stat_2901986750']
+		);
+	}
+});
+
+test('matches stats that the game splits over several lines', () => {
+	const { options, skippedStats } = search({
+		itemClass: 'Jewels',
+		rarity: 'Unique',
+		name: 'The Adorned',
+		baseType: 'Diamond',
+		stats: [
+			'10(0-75)% increased Effect of Jewel Socket Passive Skills',
+			'containing Corrupted Rare Jewels',
+			'19(-30-+30)% reduced Cold Damage'
+		]
+	});
+	assert.deepEqual(skippedStats, []);
+	assert.deepEqual(
+		options.map(({ label, target }) => [label, target.id]),
+		[
+			[
+				'10% increased Effect of Jewel Socket Passive Skills containing Corrupted Rare Jewels',
+				'explicit.stat_3128077011'
+			],
+			['19% reduced Cold Damage', 'explicit.stat_3291658075']
+		]
+	);
+});
+
+test('uses the implicit trade stat when the detailed copy marks it only in a header', () => {
+	const item = parseItemText(
+		itemText(
+			'Tablet',
+			'Unique',
+			['Freedom of Faith', 'Ritual Tablet'],
+			['Item Level: 81'],
+			['{ Implicit Modifier }', 'Adds Ritual Altars to a Map', '5 uses remaining'],
+			[
+				'{ Unique Modifier }',
+				'Favours at Ritual Altars in Area costs 13(10-15)% increased Tribute'
+			],
+			['When darkness comes, we pray for light.'],
+			['Can be used in a personal Map Device to add modifiers to a Map.']
+		)
+	);
+	const { options, skippedStats } = search(item);
+	assert.deepEqual(skippedStats, []);
+	assert.deepEqual(
+		options.map(({ target }) => target.id),
+		['implicit.stat_3166002380', 'explicit.stat_1228222525']
+	);
 });
 
 test('searches unidentified uniques by base type', () => {
