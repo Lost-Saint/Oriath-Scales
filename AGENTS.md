@@ -22,14 +22,17 @@ The rest of this document is meant to help you navigate the codebase and make ch
 
 - **you** = the agent reading this file. **we / us** = lost-saint and the people building Oriath Scales. **user** = the player checking a price.
 
-## How a search works
+## Where code lives
 
-1. `src/lib/utils/item-parser.ts` turns the pasted text into a `ParsedItem`.
-2. `item-properties.ts` works out DPS, defences and waystone properties. `stat-utils.ts` matches each modifier line to a trade stat.
-3. `trade-query.ts` decides which stats are required, which count toward "most stats", and which the user can only tick. Then it builds the query.
-4. `src/routes/api/poe/search` checks the rate limit and forwards the query. The browser opens the result on pathofexile.com.
-
-Put matching and query logic in `src/lib/utils`, where tests can import it. Components only display the result. Put code that calls Path of Exile in `src/lib/server`.
+- `src/routes` - the page and the API endpoints. Keep endpoints thin.
+- `src/lib/components` - Svelte UI. Components only display results.
+- `src/lib/utils` - item parsing, stat matching, query building and saved searches. Put logic here, where tests can import it.
+- `src/lib/server` - everything that calls Path of Exile, plus the rate limiter and the in-memory cache. The browser never gets this code.
+- `src/lib/constants` - the map from item classes to trade categories.
+- `src/lib/types` - types shared by more than one file.
+- `src/styles` - global CSS and the color, font and size variables.
+- `scripts` - the script that refreshes `stats.json`.
+- `tests` - unit tests. `tests/fixtures` holds real item text copied from the game.
 
 ## Three ways to hurt yourself
 
