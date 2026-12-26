@@ -16,7 +16,9 @@ export interface SearchQuery {
 	query: {
 		status: { option: string };
 		stats: Array<{
-			type: string;
+			type: 'and' | 'count';
+			/** For `count`: how many of the filters have to match. */
+			value?: { min: number };
 			filters: Array<StatFilter & { disabled: boolean }>;
 			disabled: boolean;
 		}>;

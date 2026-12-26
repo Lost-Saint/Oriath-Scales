@@ -35,8 +35,28 @@ test('searches rare items by stats, with item level only when asked', async () =
 	const item = await parseFixture('poe2-rare-gloves.txt');
 	const { query } = buildTradeQuery(item, { includeItemLevel: true });
 	assert.equal(query?.query.type, undefined);
-	assert.equal(query?.query.stats[0]?.filters.length, 6);
 	assert.deepEqual(query?.query.filters.type_filters.filters.ilvl, { min: 62 });
+});
+
+test('matches most stats of a rare item and ignores its runes', async () => {
+	const item = await parseFixture('poe2-rare-gloves.txt');
+	const { query, skippedStats } = buildTradeQuery(item, { includeItemLevel: false });
+	const group = query?.query.stats[0];
+	assert.equal(group?.type, 'count');
+	assert.deepEqual(group.value, { min: 4 });
+	assert.equal(group.filters.length, 5);
+	assert.ok(group.filters.every((filter) => filter.id.startsWith('explicit.')));
+	assert.deepEqual(skippedStats, []);
+});
+
+test('requires every stat when there are only one or two', () => {
+	const stats = ['+100 to maximum Life', '+30% to Cold Resistance'];
+	for (const count of [1, 2]) {
+		const item = { rarity: 'Magic', stats: stats.slice(0, count) };
+		const group = buildTradeQuery(item, { includeItemLevel: false }).query?.query.stats[0];
+		assert.equal(group?.type, 'and');
+		assert.equal(group.filters.length, count);
+	}
 });
 
 test('searches unique items by name', () => {

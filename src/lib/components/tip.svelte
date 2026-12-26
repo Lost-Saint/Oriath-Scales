@@ -113,7 +113,8 @@
 			</div>
 			<div>
 				<p class="step-description">
-					Click "Search on PoE Trade" to see prices for items with similar or better rolls
+					Click "Search on PoE Trade" to see prices for items that share most of its stats, with
+					similar or better rolls
 				</p>
 			</div>
 		</div>
