@@ -1,4 +1,4 @@
-import type { ParsedItem } from '$lib/types/trade-query.types.js';
+import type { ParsedItem } from '#lib/types/trade-query.types.js';
 
 const SEPARATOR = /^-{8,}$/;
 const NON_MODIFIER_LINES = new Set([

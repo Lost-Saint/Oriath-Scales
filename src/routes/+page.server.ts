@@ -1,5 +1,5 @@
-import { getLeagues } from '$lib/server/services/leagues/poe-leagues.api.js';
-import { getDefaultLeague } from '$lib/utils/leagues.js';
+import { getLeagues } from '#lib/server/services/leagues/poe-leagues.api.js';
+import { getDefaultLeague } from '#lib/utils/leagues.js';
 import type { PageServerLoad } from './$types.js';
 
 export const load: PageServerLoad = async () => {

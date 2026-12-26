@@ -1,6 +1,6 @@
-import { env as envPublic } from '$env/dynamic/public';
-import { attempt } from '$lib/utils/attempt.js';
-import { FALLBACK_LEAGUES, parseLeagues } from '$lib/utils/leagues.js';
+import { PUBLIC_EXILE_CONTACT_EMAIL } from '$app/env/private';
+import { attempt } from '#lib/utils/attempt.js';
+import { FALLBACK_LEAGUES, parseLeagues } from '#lib/utils/leagues.js';
 
 const BASE_URL = import.meta.env.VITE_POE_PROXY_URL || 'https://www.pathofexile.com';
 const CACHE_DURATION_MS = 15 * 60 * 1000;
@@ -14,7 +14,7 @@ let pending: Promise<void> | null = null;
 async function fetchLeagues(): Promise<string[]> {
 	const response = await fetch(`${BASE_URL}/api/trade2/data/leagues`, {
 		headers: {
-			'User-Agent': `OAuth oriath-scales/1.0.0 (contact: ${envPublic.PUBLIC_EXILE_CONTACT_EMAIL})`,
+			'User-Agent': `OAuth oriath-scales/1.0.0 (contact: ${PUBLIC_EXILE_CONTACT_EMAIL})`,
 			Accept: 'application/json'
 		},
 		signal: AbortSignal.timeout(TIMEOUT_MS)

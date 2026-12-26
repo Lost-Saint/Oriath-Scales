@@ -1,5 +1,5 @@
-import type { StatGroup, StatOption } from '$lib/types/stats.types.js';
-import { attempt } from '$lib/utils/attempt.js';
+import type { StatGroup, StatOption } from '#lib/types/stats.types.js';
+import { attempt } from '#lib/utils/attempt.js';
 import Fuse from 'fuse.js';
 
 function isStatsApiResponse(data: unknown): data is { result: StatGroup[]; error?: string } {

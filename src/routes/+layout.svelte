@@ -1,9 +1,9 @@
 <script lang="ts">
 	import '../styles/index.css';
-	import Metadata from '$lib/components/metadata.svelte';
-	import SkipLink from '$lib/components/SkipLink.svelte';
-	import { useSiteConfig } from '$lib/utils/use-site-config.svelte.js';
-	import { siteConfig } from '$lib/config/site.js';
+	import Metadata from '#lib/components/metadata.svelte';
+	import SkipLink from '#lib/components/SkipLink.svelte';
+	import { useSiteConfig } from '#lib/utils/use-site-config.svelte.js';
+	import { siteConfig } from '#lib/config/site.js';
 
 	let { children } = $props();
 	useSiteConfig(() => siteConfig);
