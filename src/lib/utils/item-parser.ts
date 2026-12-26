@@ -33,14 +33,19 @@ function isModifierLine(line: string): boolean {
 	);
 }
 
+/** Returns the marker that the plain copy prints after a modifier, given its detailed copy header. */
+function markerFromHeader(header: string): string {
+	if (header.startsWith('{ Implicit Modifier')) return ' (implicit)';
+	if (/^\{ (?:Corruption )?Enhancement/.test(header)) return ' (enchant)';
+	return '';
+}
+
 function toModifiers(section: string[]): string[] {
-	let isImplicit = false;
+	let marker = '';
 	return section.flatMap((line) => {
-		if (line.startsWith('{')) isImplicit = line.startsWith('{ Implicit Modifier');
+		if (line.startsWith('{')) marker = markerFromHeader(line);
 		if (!isModifierLine(line)) return [];
-		const modifier = line.replace(/\s+—\s+Unscalable Value$/, '');
-		// The plain copy marks the line itself instead of adding a header
-		return isImplicit ? `${modifier} (implicit)` : modifier;
+		return line.replace(/\s+—\s+Unscalable Value$/, '') + marker;
 	});
 }
 

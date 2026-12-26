@@ -311,6 +311,68 @@ test('uses the implicit trade stat when the detailed copy marks it only in a hea
 	);
 });
 
+test('uses the enchant trade stat for corruptions, and the explicit one for other modifier kinds', () => {
+	const item = parseItemText(
+		itemText(
+			'Amulets',
+			'Rare',
+			['Pandemonium Beads', 'Solar Amulet'],
+			['Item Level: 78'],
+			['{ Corruption Enhancement — Attribute }', '+6(4-6) to Intelligence'],
+			[
+				'{ Prefix Modifier "Virile" (Tier: 4) — Life }',
+				'+116(100-119) to maximum Life',
+				'{ Desecrated Suffix Modifier "of Amanamu" (Tier: 1) — Elemental, Fire, Chaos, Resistance }',
+				'+16(13-17)% to Fire and Chaos Resistances',
+				'{ Fractured Crafted Suffix Modifier "of the Hunt" (Tier: 1) }',
+				'+2 to Level of all Projectile Skills',
+				'{ Crafted Suffix Modifier "of the Essence" — Attack }',
+				'+3 to Level of all Attack Skills'
+			]
+		)
+	);
+	const { options, skippedStats } = search(item, { combineResistances: false });
+	assert.deepEqual(skippedStats, []);
+	assert.deepEqual(
+		options.map(({ target }) => target.id),
+		[
+			'enchant.stat_328541901',
+			'explicit.stat_3299347043',
+			'explicit.stat_378817135',
+			'explicit.stat_1202301673',
+			'explicit.stat_3035140377'
+		]
+	);
+});
+
+test('uses the same trade stats when modifier kinds are marked on the line', () => {
+	const { options, skippedStats } = search(
+		{
+			itemClass: 'Amulets',
+			rarity: 'Rare',
+			name: 'Pandemonium Beads',
+			baseType: 'Solar Amulet',
+			stats: [
+				'+6 to Intelligence (enchant)',
+				'+16% to Fire and Chaos Resistances (desecrated)',
+				'+2 to Level of all Projectile Skills (fractured)',
+				'+3 to Level of all Attack Skills (crafted)'
+			]
+		},
+		{ combineResistances: false }
+	);
+	assert.deepEqual(skippedStats, []);
+	assert.deepEqual(
+		options.map(({ target }) => target.id),
+		[
+			'enchant.stat_328541901',
+			'explicit.stat_378817135',
+			'explicit.stat_1202301673',
+			'explicit.stat_3035140377'
+		]
+	);
+});
+
 test('searches unidentified uniques by base type', () => {
 	const item = { rarity: 'Unique', name: 'Ruby Ring', baseType: 'Ruby Ring', stats: [] };
 	const { query } = search(item);

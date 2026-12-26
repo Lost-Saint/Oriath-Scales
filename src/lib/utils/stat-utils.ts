@@ -60,14 +60,12 @@ interface StatSearchConfiguration {
 	variantMap: Map<string, StatOption | null>;
 }
 
+// Fractured, crafted and desecrated are left out, because explicit trade stats find those too
 const MODIFIER_MARKER_TO_NAMESPACE: Record<string, string> = {
 	implicit: 'implicit',
-	fractured: 'fractured',
-	crafted: 'crafted',
 	enchant: 'enchant',
 	rune: 'rune',
-	augment: 'rune',
-	desecrated: 'desecrated'
+	augment: 'rune'
 };
 
 function statNamespace(stat: StatOption): string {
@@ -79,9 +77,7 @@ function requestedNamespace(statText: string, category: string): string {
 	if (/^Grants Skill:/i.test(statText)) return 'skill';
 	if (/^\d+ uses? remaining(?: \(implicit\))?$/i.test(statText)) return 'pseudo'; // Tablets
 
-	const marker = statText.match(
-		/\((implicit|fractured|crafted|enchant|rune|augment|desecrated)\)\s*$/i
-	)?.[1];
+	const marker = statText.match(/\((implicit|enchant|rune|augment)\)\s*$/i)?.[1];
 
 	return marker ? MODIFIER_MARKER_TO_NAMESPACE[marker.toLowerCase()]! : 'explicit';
 }

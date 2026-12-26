@@ -90,7 +90,7 @@ function matchLines(lines: string[], category?: string): (StatMatch | string)[] 
 		let match: StatMatch | null = null;
 		for (; length > 0; length--) {
 			const text = lines.slice(start, start + length).join(' ');
-			match = matchStat(text.replace(/ \(implicit\)(?=.* \(implicit\)$)/g, ''), category);
+			match = matchStat(text.replace(/ (\(\w+\))(?=.* \1$)/g, ''), category);
 			if (match) break;
 		}
 		results.push(match ?? lines[start]!);
