@@ -1,98 +1,243 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test, { before } from 'node:test';
-import type { ParsedItem } from '../src/lib/types/trade-query.types.js';
 import { parseItemText } from '../src/lib/utils/item-parser.js';
-import { buildTradeQuery, matchStats } from '../src/lib/utils/trade-query.js';
+import {
+	buildTradeQuery,
+	createItemSearch,
+	describeAutoSearch
+} from '../src/lib/utils/trade-query.js';
 import { loadStatsFixture } from './load-stats.js';
 
 const parseFixture = async (name: string) =>
 	parseItemText(await readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 
-before(loadStatsFixture);
+const itemText = (itemClass: string, rarity: string, names: string[], ...sections: string[][]) =>
+	[[`Item Class: ${itemClass}`, `Rarity: ${rarity}`, ...names], ...sections]
+		.map((section) => section.join('\n'))
+		.join('\n--------\n');
 
-function search(item: ParsedItem, includeItemLevel = false) {
-	const matched = matchStats(item);
+type Settings = Partial<
+	Parameters<typeof createItemSearch>[1] & Parameters<typeof buildTradeQuery>[2]
+>;
+
+function search(item: ReturnType<typeof parseItemText>, settings: Settings = {}) {
+	const itemSearch = createItemSearch(item, {
+		rollTolerance: 10,
+		combineResistances: true,
+		...settings
+	});
+	const request = buildTradeQuery(item, itemSearch, {
+		seller: 'available',
+		includeItemLevel: false,
+		...settings
+	});
 	return {
-		query: buildTradeQuery(item, matched, { includeItemLevel }),
-		skippedStats: matched.skippedStats
+		...itemSearch,
+		query: request?.query,
+		description: describeAutoSearch(itemSearch),
+		required: request?.query.stats[0]?.filters,
+		most: request?.query.stats[1]
 	};
 }
 
-test('searches normal items by base type, rarity and granted skill', async () => {
-	const item = await parseFixture('poe2-normal-staff.txt');
-	const { query, skippedStats } = search(item);
+before(loadStatsFixture);
 
-	assert.deepEqual(skippedStats, []);
-	assert.equal(query?.query.type, 'Ashen Staff');
-	assert.deepEqual(query.query.filters.type_filters.filters, {
+test('searches normal items by base type, rarity and granted skill', async () => {
+	const result = search(await parseFixture('poe2-normal-staff.txt'));
+	assert.deepEqual(result.skippedStats, []);
+	assert.equal(result.query?.type, 'Ashen Staff');
+	assert.deepEqual(result.query.filters.type_filters.filters, {
 		category: { option: 'weapon.staff' },
 		rarity: { option: 'normal' }
 	});
-	assert.deepEqual(query.query.stats[0]?.filters, [
-		{ id: 'skill.firebolt', value: { min: 1 }, disabled: false }
-	]);
+	assert.deepEqual(result.required, [{ id: 'skill.firebolt', value: { min: 1 }, disabled: false }]);
 });
 
 test('ignores the quality prefix of normal items', () => {
 	const item = { rarity: 'Normal', baseType: 'Superior Ashen Staff', stats: [] };
-	const { query } = search(item);
-	assert.equal(query?.query.type, 'Ashen Staff');
+	assert.equal(search(item).query?.type, 'Ashen Staff');
 });
 
-test('searches rare items by stats, with item level only when asked', async () => {
+test('includes the seller choice, and the item level only when asked', async () => {
 	const item = await parseFixture('poe2-rare-gloves.txt');
-	const { query } = search(item, true);
-	assert.equal(query?.query.type, undefined);
-	assert.deepEqual(query?.query.filters.type_filters.filters.ilvl, { min: 62 });
+	assert.equal(search(item).query?.status.option, 'available');
+	assert.equal(search(item).query?.filters.type_filters.filters.ilvl, undefined);
+	const { query } = search(item, { seller: 'securable', includeItemLevel: true });
+	assert.equal(query?.status.option, 'securable');
+	assert.deepEqual(query.filters.type_filters.filters.ilvl, { min: 62 });
 });
 
 test('matches most stats of a rare item and ignores its runes', async () => {
-	const item = await parseFixture('poe2-rare-gloves.txt');
-	const { query, skippedStats } = search(item);
-	const group = query?.query.stats[0];
-	assert.equal(group?.type, 'count');
-	assert.deepEqual(group.value, { min: 4 });
-	assert.equal(group.filters.length, 5);
-	assert.ok(group.filters.every((filter) => filter.id.startsWith('explicit.')));
+	const { required, most, query, skippedStats, description } = search(
+		await parseFixture('poe2-rare-gloves.txt')
+	);
+	assert.deepEqual(required, []);
+	assert.equal(most?.type, 'count');
+	assert.deepEqual(most.value, { min: 4 });
+	assert.equal(most.filters.length, 5);
+	assert.ok(most.filters.every(({ id }) => !id.startsWith('rune.')));
+	assert.equal(query?.type, undefined);
+	assert.equal(query?.filters.equipment_filters, undefined);
 	assert.deepEqual(skippedStats, []);
+	assert.equal(description, 'any 4 of 5 stats');
 });
 
-test('requires every stat when there are only one or two', () => {
-	const stats = ['+100 to maximum Life', '+30% to Cold Resistance'];
-	for (const count of [1, 2]) {
-		const item = { rarity: 'Magic', stats: stats.slice(0, count) };
-		const group = search(item).query?.query.stats[0];
-		assert.equal(group?.type, 'and');
-		assert.equal(group.filters.length, count);
-	}
+test('combines elemental resistances into one total', () => {
+	const stats = [
+		'+20% to Fire Resistance',
+		'+100 to maximum Life',
+		'+10% to Cold and Lightning Resistances',
+		'+5% to all Elemental Resistances (implicit)',
+		'+15% to Chaos Resistance'
+	];
+	const combined = search({ rarity: 'Rare', stats });
+	assert.deepEqual(
+		combined.options.map(({ label }) => label),
+		['+55% total Elemental Resistance', '+100 to maximum Life', '+15% to Chaos Resistance']
+	);
+	assert.deepEqual(combined.most?.filters[0], {
+		id: 'pseudo.pseudo_total_elemental_resistance',
+		value: { min: 50 },
+		disabled: false
+	});
+	assert.equal(search({ rarity: 'Rare', stats }, { combineResistances: false }).options.length, 5);
 });
 
-test('searches unique items by name', () => {
-	const item = { rarity: 'Unique', name: 'Some Unique', baseType: 'Ruby Ring', stats: ['x'] };
-	const { query, skippedStats } = search(item);
-	assert.equal(query?.query.name, 'Some Unique');
-	assert.equal(query?.query.type, 'Ruby Ring');
-	assert.deepEqual(skippedStats, []);
+test('adds up lines with the same stat', () => {
+	const stats = ['60(50-70)% increased Armour', '41% increased Armour', '+5 to Strength'];
+	const { options } = search({ itemClass: 'Body Armours', rarity: 'Rare', stats });
+	assert.deepEqual(
+		options.map(({ label, min }) => [label, min]),
+		[
+			['101% increased Armour', 91],
+			['+5 to Strength', 5]
+		]
+	);
+});
+
+test('requires only the ticked options', async () => {
+	const { required, most } = search(await parseFixture('poe2-rare-gloves.txt'), {
+		ticked: ['+104 to maximum Life', '+13 to Intelligence', 'not on this item']
+	});
+	assert.equal(most, undefined);
+	assert.deepEqual(required, [
+		{ id: 'explicit.stat_3299347043', value: { min: 94 }, disabled: false },
+		{ id: 'explicit.stat_328541901', value: { min: 12 }, disabled: false }
+	]);
+});
+
+test('uses edited minimums, and any value when one is cleared', async () => {
+	const { required } = search(await parseFixture('poe2-rare-gloves.txt'), {
+		ticked: ['+104 to maximum Life', '+79 to maximum Mana'],
+		minimums: { '+104 to maximum Life': 80, '+79 to maximum Mana': null }
+	});
+	assert.deepEqual(required, [
+		{ id: 'explicit.stat_3299347043', value: { min: 80 }, disabled: false },
+		{ id: 'explicit.stat_1050105434', disabled: false }
+	]);
+});
+
+test('lowers rolls by the chosen tolerance but keeps small values exact', () => {
+	const minimum = (stat: string, rollTolerance: number) =>
+		search({ rarity: 'Rare', stats: [stat] }, { rollTolerance, combineResistances: false }).most
+			?.filters[0]?.value;
+	assert.deepEqual(minimum('+104(100-119) to maximum Life', 0), { min: 104 });
+	assert.deepEqual(minimum('+104(100-119) to maximum Life', 10), { min: 94 });
+	assert.deepEqual(minimum('+30% to Cold Resistance', 20), { min: 24 });
+	assert.deepEqual(minimum('-10% to Cold Resistance', 10), { min: -11 });
+	assert.deepEqual(minimum('+1 to Level of all Minion Skills', 20), { min: 1 });
+	assert.deepEqual(minimum('15% reduced Attribute Requirements', 10), { max: -14 });
+});
+
+test('searches weapons by DPS instead of the stats that make it up', () => {
+	const item = parseItemText(
+		itemText(
+			'Bows',
+			'Rare',
+			['Test Song', 'Rider Bow'],
+			[
+				'Physical Damage: 100-1,100 (augmented)',
+				'Elemental Damage: 10-30 (fire), 20-60 (cold)',
+				'Critical Hit Chance: 5.00%',
+				'Attacks per Second: 1.50 (augmented)'
+			],
+			['Item Level: 80'],
+			[
+				'Adds 10 to 30 Fire Damage',
+				'100% increased Physical Damage',
+				'10% increased Attack Speed',
+				'+20 to Dexterity'
+			]
+		)
+	);
+	const { options, query, most, description } = search(item);
+	assert.deepEqual(
+		options.slice(0, 3).map(({ label }) => label),
+		['990 DPS', '900 physical DPS', '90 elemental DPS']
+	);
+	assert.deepEqual(query?.filters.equipment_filters?.filters, { dps: { min: 891 } });
+	assert.equal(most?.filters.length, 1);
+	assert.equal(description, '990 DPS and +20 to Dexterity');
+
+	const ticked = search(item, { ticked: ['900 physical DPS'] });
+	assert.deepEqual(ticked.query?.filters.equipment_filters?.filters, { pdps: { min: 810 } });
+	assert.equal(ticked.most, undefined);
+});
+
+test('searches waystones by tier, with their properties available to tick', () => {
+	const item = parseItemText(
+		itemText(
+			'Waystones',
+			'Magic',
+			['Tough Waystone (Tier 15) of Testing'],
+			['Pack Size: +20% (augmented)', 'Waystone Drop Chance: +90% (augmented)'],
+			['Item Level: 80'],
+			['{ Prefix Modifier "Tough" (Tier: 1) }', 'Test curse — Unscalable Value'],
+			['Can be used in a Map Device, allowing you to enter a Map.']
+		)
+	);
+	assert.deepEqual(item.stats, ['Test curse']);
+	const { query, required, most, options } = search(item);
+	assert.equal(query?.type, 'Waystone (Tier 15)');
+	assert.deepEqual([required, most, query.filters.map_filters], [[], undefined, undefined]);
+
+	const ticked = search(item, { ticked: [options[0]?.key ?? ''] });
+	assert.deepEqual(ticked.query?.filters.map_filters?.filters, { map_packsize: { min: 18 } });
+});
+
+test('finds the base type of magic charms', () => {
+	const item = {
+		itemClass: 'Charms',
+		rarity: 'Magic',
+		baseType: 'Big Silver Charm of X',
+		stats: []
+	};
+	assert.equal(search(item).query?.type, 'Silver Charm');
+});
+
+test('searches unique items by name, with stats only when ticked', () => {
+	const item = {
+		rarity: 'Unique',
+		name: 'Some Unique',
+		baseType: 'Ruby Ring',
+		stats: ['+50 to maximum Life', 'Flavour text']
+	};
+	const { query, required, most, skippedStats } = search(item);
+	assert.deepEqual([query?.name, query?.type], ['Some Unique', 'Ruby Ring']);
+	assert.deepEqual([required, most, skippedStats], [[], undefined, []]);
+	assert.equal(search(item, { ticked: ['+50 to maximum Life'] }).required?.length, 1);
+});
+
+test('searches unidentified uniques by base type', () => {
+	const item = { rarity: 'Unique', name: 'Ruby Ring', baseType: 'Ruby Ring', stats: [] };
+	const { query } = search(item);
+	assert.equal(query?.name, undefined);
+	assert.deepEqual(query?.filters.type_filters.filters.rarity, { option: 'unique' });
 });
 
 test('returns no query when a rare item has no known stats', () => {
-	const item = { rarity: 'Rare', stats: ['Some brand new modifier'] };
-	assert.deepEqual(search(item), {
-		query: null,
-		skippedStats: ['Some brand new modifier']
-	});
-});
-
-test('requires only the picked stats', async () => {
-	const item = await parseFixture('poe2-rare-gloves.txt');
-	const matched = matchStats(item);
-	const requiredStats = matched.stats.filter((stat) => /maximum (Life|Mana)/.test(stat.text));
-	const query = buildTradeQuery(item, matched, { includeItemLevel: false, requiredStats });
-	const group = query?.query.stats[0];
-	assert.equal(group?.type, 'and');
-	assert.deepEqual(
-		group.filters.map((filter) => filter.id),
-		['explicit.stat_3299347043', 'explicit.stat_1050105434']
-	);
+	const { query, skippedStats } = search({ rarity: 'Rare', stats: ['Some brand new modifier'] });
+	assert.equal(query, undefined);
+	assert.deepEqual(skippedStats, ['Some brand new modifier']);
 });

@@ -21,6 +21,9 @@ export const ITEM_CLASS_MAP: Record<string, string> = {
 	Gloves: 'armour.gloves',
 	Helmets: 'armour.helmet',
 	Shields: 'armour.shield',
+	'Tower Shields': 'armour.towershield',
+	'Crest Shields': 'armour.crestshield',
+	Targes: 'armour.targe',
 	Bucklers: 'armour.buckler',
 	Quivers: 'armour.quiver',
 	Foci: 'armour.focus',
@@ -30,5 +33,10 @@ export const ITEM_CLASS_MAP: Record<string, string> = {
 	Belts: 'accessory.belt',
 	Jewels: 'jewel',
 	'Life Flasks': 'flask.life',
-	'Mana Flasks': 'flask.mana'
+	'Mana Flasks': 'flask.mana',
+	Charms: 'flask.charm',
+	Waystones: 'map.waystone',
+	Tablet: 'map.tablet',
+	Tablets: 'map.tablet',
+	Relics: 'sanctum.relic'
 };

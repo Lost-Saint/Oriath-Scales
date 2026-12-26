@@ -1,5 +1,4 @@
 import type { StatGroup, StatOption } from '#lib/types/stats.types.js';
-import type { StatFilter } from '#lib/types/trade-query.types.js';
 import { attempt } from '#lib/utils/attempt.js';
 
 function isStatsApiResponse(data: unknown): data is { result: StatGroup[]; error?: string } {
@@ -44,6 +43,17 @@ interface OptimizedStatsCache {
 	timestamp: number;
 }
 
+export type StatMatch = {
+	/** The modifier line without roll ranges. */
+	text: string;
+	normalizedText: string;
+	id: string;
+	/** Null for stats without a number. */
+	value: number | null;
+	/** Whether the trade stat counts the other way, e.g. "increased" for a "reduced" line. */
+	inverted: boolean;
+};
+
 interface StatSearchConfiguration {
 	normalizedMap: Map<string, StatOption>;
 	/** Looser wording -> stat. Null when several different stats share that wording. */
@@ -64,8 +74,10 @@ function statNamespace(stat: StatOption): string {
 	return stat.id.split('.', 1)[0]?.toLowerCase() || 'unknown';
 }
 
-function requestedNamespace(statText: string): string {
-	if (/^Grants Skill: Level \d/i.test(statText)) return 'skill';
+function requestedNamespace(statText: string, category: string): string {
+	if (category === 'sanctum.relic') return 'sanctum';
+	if (/^Grants Skill:/i.test(statText)) return 'skill';
+	if (/^\d+ uses? remaining$/i.test(statText)) return 'pseudo'; // Tablets
 
 	const marker = statText.match(
 		/\((implicit|fractured|crafted|enchant|rune|augment|desecrated)\)\s*$/i
@@ -225,37 +237,46 @@ class StatsManager {
 		};
 	}
 
-	buildStatFilter(statText: string): StatFilter | null {
+	matchStat(statText: string, category = ''): StatMatch | null {
 		if (!this.cache) {
 			console.error('Stats cache not ready');
 			return null;
 		}
 
-		const cleanInput = normalizeStatText(statText);
-		if (!cleanInput) {
+		const normalizedText = normalizeStatText(statText);
+		if (!normalizedText) {
 			return null;
 		}
 
-		const namespace = requestedNamespace(statText);
+		const namespace = requestedNamespace(statText, category);
 		const searchConfig = this.getSearchConfiguration(namespace);
-		const minimum = lowerRoll(extractValue(statText));
+		const text = removeRollRanges(statText);
+		const value = extractValue(text);
 
-		const match = this.findMatch(cleanInput, searchConfig);
-		if (match) {
-			this.logMatch(cleanInput, match, namespace);
-			return { id: match.id, value: { min: minimum } };
+		const candidates = isLocalStat(normalizedText, category)
+			? [`${normalizedText} (local)`, normalizedText]
+			: [normalizedText];
+		// Some items grant a skill without showing its level
+		if (namespace === 'skill' && value === null) {
+			candidates.push(normalizedText.replace('grants skill: ', 'grants skill: level # '));
+		}
+		for (const candidate of candidates) {
+			const match = this.findMatch(candidate, searchConfig);
+			if (!match) continue;
+			this.logMatch(normalizedText, match, namespace);
+			return { text, normalizedText, id: match.id, value, inverted: false };
 		}
 
 		// The trade API lists most stats only as "increased"/"more", so "15% reduced X" has to be
 		// searched as "at most -15% increased X".
-		const inverse = invertStatText(cleanInput);
+		const inverse = invertStatText(normalizedText);
 		const inverseMatch = inverse ? this.findMatch(inverse, searchConfig) : null;
 		if (inverseMatch) {
-			this.logMatch(cleanInput, inverseMatch, namespace);
-			return { id: inverseMatch.id, value: { max: -minimum } };
+			this.logMatch(normalizedText, inverseMatch, namespace);
+			return { text, normalizedText, id: inverseMatch.id, value, inverted: true };
 		}
 
-		this.logNoMatch(cleanInput, namespace, searchConfig.normalizedMap.size);
+		this.logNoMatch(normalizedText, namespace, searchConfig.normalizedMap.size);
 		return null;
 	}
 
@@ -315,21 +336,17 @@ const statsManager = new StatsManager();
 
 // Public API exports
 export const fetchStats = (): Promise<StatOption[]> => statsManager.fetchStats();
-/** Builds the trade API filter for an item's modifier line, or null if the stat isn't searchable. */
-export const buildStatFilter = (statText: string): StatFilter | null =>
-	statsManager.buildStatFilter(statText);
+/** Finds the trade stat for an item's modifier line, or null if the stat isn't searchable. */
+export const matchStat = (statText: string, category?: string): StatMatch | null =>
+	statsManager.matchStat(statText, category);
 
 export function normalizeStatText(text: string): string {
 	if (!text || typeof text !== 'string') {
 		return '';
 	}
 
-	return text
+	return removeRollRanges(text)
 		.toLowerCase()
-		.replace(
-			/([+-]?\d+(?:\.\d+)?)\s*\(\s*[+-]?\d+(?:\.\d+)?(?:\s*-\s*[+-]?\d+(?:\.\d+)?)?\s*\)/g,
-			'$1'
-		) // Remove advanced-copy roll ranges, e.g. 104(100-119)
 		.replace(/\s*\((?:implicit|fractured|crafted|enchant|rune|augment|desecrated)\)\s*$/i, '')
 		.replace(/\+(?=\d)/g, '') // Remove plus signs before numbers
 		.replace(/\[|\]/g, '') // Remove brackets
@@ -342,9 +359,13 @@ export function normalizeStatText(text: string): string {
 		.trim();
 }
 
-/** Ignores singular/plural and "an additional" vs "# additional" differences. */
+/**
+ * Ignores singular/plural, "an additional" vs "# additional", and suffixes like "(Global)" that
+ * only the trade site shows.
+ */
 function toVariantKey(normalized: string): string {
 	return normalized
+		.replace(/ \((?:global|charm|flask|jewel|tablets)\)$/, '')
 		.replace(/\ban? additional\b/g, '# additional')
 		.replace(/\b([a-z]{3,})s\b/g, '$1');
 }
@@ -355,14 +376,33 @@ function invertStatText(normalized: string): string | null {
 	return null;
 }
 
-/** Allows rolls up to 10% worse, so searches find similar items and not only better ones. */
-function lowerRoll(value: number): number {
-	const lowered = value - Math.abs(value) / 10;
-	return Number.isInteger(value) ? Math.ceil(lowered) : Number(lowered.toFixed(2));
+/** Stats like "+30 to Armour" change the item itself on armour, and have their own trade stat. */
+function isLocalStat(normalized: string, category: string): boolean {
+	if (category.startsWith('weapon')) {
+		return /^(# to accuracy rating|#% increased attack speed)$/.test(normalized);
+	}
+	return (
+		category.startsWith('armour') &&
+		/^(# to|#% increased) (armour|evasion rating|maximum energy shield|energy shield|block chance)$/.test(
+			normalized
+		)
+	);
 }
 
-function extractValue(statText: string): number {
-	const match = statText.match(/[+-]?\d+\.?\d*/);
+/** Removes the ranges shown by advanced copy, e.g. 104(100-119) */
+function removeRollRanges(text: string): string {
+	return text.replace(
+		/([+-]?\d+(?:\.\d+)?)\s*\(\s*[+-]?\d+(?:\.\d+)?(?:\s*-\s*[+-]?\d+(?:\.\d+)?)?\s*\)/g,
+		'$1'
+	);
+}
+
+function extractValue(text: string): number | null {
+	// The trade site searches damage ranges by their average
+	const range = text.match(/(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?)/);
+	if (range) return (Number(range[1]) + Number(range[2])) / 2;
+
+	const match = text.match(/[+-]?\d+(?:\.\d+)?/);
 	if (match) return parseFloat(match[0]);
-	return /\ban? additional\b/i.test(statText) ? 1 : 0;
+	return /\ban? additional\b/i.test(text) ? 1 : null;
 }

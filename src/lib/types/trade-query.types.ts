@@ -5,12 +5,17 @@ export interface ParsedItem {
 	rarity?: string;
 	name?: string;
 	baseType?: string;
+	/** Values above the item level, e.g. `Energy Shield` -> `34`, without "(augmented)". */
+	properties?: Record<string, string>;
 }
 
 export interface StatFilter {
 	id: string;
-	value: { min: number } | { max: number };
+	/** Left out for stats without a number. */
+	value?: { min: number } | { max: number };
 }
+
+type PropertyFilters = { filters: Record<string, { min: number }>; disabled: boolean };
 
 export interface SearchQuery {
 	query: {
@@ -33,6 +38,8 @@ export interface SearchQuery {
 				};
 				disabled: boolean;
 			};
+			equipment_filters?: PropertyFilters;
+			map_filters?: PropertyFilters;
 		};
 	};
 	sort: { price: string };

@@ -86,7 +86,7 @@
 			</div>
 			<div>
 				<p class="step-description">
-					Tick the stats that matter most, and choose whether to include item level
+					Tick the stats that matter most, and change any value you like
 				</p>
 			</div>
 		</div>
