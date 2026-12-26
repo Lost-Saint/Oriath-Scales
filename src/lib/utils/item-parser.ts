@@ -7,6 +7,7 @@ const NON_MODIFIER_LINES = new Set([
 	'Sanctified',
 	'Mirrored',
 	'Split',
+	'Foil Unique',
 	'Synthesised Item',
 	'Fractured Item',
 	'Desecrated Prefix',
@@ -19,7 +20,7 @@ function valueAfterLabel(line: string, label: string): string {
 
 /** Usage instructions and status lines printed among the modifiers of some items. */
 const DESCRIPTION =
-	/^(Unidentified|Used when|Can be used in|Place into|Used automatically|Right click|Limited to:)/i;
+	/^(Unidentified|Used when|Can be used in|Place (?:into|this item)|Used automatically|Right click|Limited to:)/i;
 
 function isModifierLine(line: string): boolean {
 	return (
@@ -30,6 +31,17 @@ function isModifierLine(line: string): boolean {
 		!DESCRIPTION.test(line) &&
 		!NON_MODIFIER_LINES.has(line)
 	);
+}
+
+function toModifiers(section: string[]): string[] {
+	let isImplicit = false;
+	return section.flatMap((line) => {
+		if (line.startsWith('{')) isImplicit = line.startsWith('{ Implicit Modifier');
+		if (!isModifierLine(line)) return [];
+		const modifier = line.replace(/\s+—\s+Unscalable Value$/, '');
+		// The plain copy marks the line itself instead of adding a header
+		return isImplicit ? `${modifier} (implicit)` : modifier;
+	});
 }
 
 function parseProperties(lines: string[]): Record<string, string> {
@@ -76,18 +88,25 @@ export function parseItemText(text: string): ParsedItem {
 		);
 	}
 
-	const stats =
-		modifierStart >= 0
-			? lines
-					.slice(modifierStart + 1)
-					.filter(isModifierLine)
-					.map((line) => line.replace(/\s+—\s+Unscalable Value$/, ''))
-			: [];
+	const sections: string[][] = [[]];
+	for (const line of modifierStart >= 0 ? lines.slice(modifierStart + 1) : []) {
+		if (SEPARATOR.test(line)) sections.push([]);
+		else sections.at(-1)?.push(line);
+	}
+	const modifierSections = sections.filter((section) => section.some(isModifierLine));
+	// The detailed copy puts a header above every modifier, but not above flavour text
+	const lastSection = modifierSections.at(-1);
+	const closingLines =
+		rarity === 'Unique' && lastSection?.every((line) => !line.startsWith('{'))
+			? toModifiers(lastSection)
+			: undefined;
+	if (closingLines) modifierSections.pop();
 
 	return {
 		itemClass: itemClassLine ? valueAfterLabel(itemClassLine, 'Item Class:') : undefined,
 		itemLevel: itemLevelMatch?.[1] ? Number.parseInt(itemLevelMatch[1], 10) : undefined,
-		stats,
+		stats: modifierSections.flatMap(toModifiers),
+		...(closingLines && { closingLines }),
 		rarity,
 		name: identity[0],
 		baseType: identity[1] ?? identity[0],

@@ -58,6 +58,8 @@ const TOTAL_ELEMENTAL_RESISTANCE = 'pseudo.pseudo_total_elemental_resistance';
 const WEAPON_DAMAGE_STAT =
 	/^(# to # (physical|fire|cold|lightning|chaos) damage|#% increased (physical damage|attack speed))$/;
 
+const MAX_STAT_LINES = 4;
+
 /** Requires about two thirds of the stats, since almost no other rare has all of the same ones. */
 export function getRequiredMatches(statCount: number): number {
 	return Math.ceil((statCount * 2) / 3);
@@ -77,6 +79,24 @@ function countElementalResistances({ normalizedText }: StatMatch): number {
 	);
 	if (!match) return 0;
 	return match[1] ? 2 : 1;
+}
+
+/** Finds the stat of each line, or returns the line itself when no stat matches. */
+function matchLines(lines: string[], category?: string): (StatMatch | string)[] {
+	const results: (StatMatch | string)[] = [];
+	for (let start = 0; start < lines.length;) {
+		// The game splits long stats over several lines, and the first one can be a stat by itself
+		let length = Math.min(MAX_STAT_LINES, lines.length - start);
+		let match: StatMatch | null = null;
+		for (; length > 0; length--) {
+			const text = lines.slice(start, start + length).join(' ');
+			match = matchStat(text.replace(/ \(implicit\)(?=.* \(implicit\)$)/g, ''), category);
+			if (match) break;
+		}
+		results.push(match ?? lines[start]!);
+		start += Math.max(length, 1);
+	}
+	return results;
 }
 
 /** Adds up lines with the same stat, as the game does when it shows an item without details. */
@@ -153,10 +173,13 @@ export function createItemSearch(
 	}
 
 	const matches: StatMatch[] = [];
-	for (const text of item.stats) {
-		const match = matchStat(text, category);
-		if (!match) skippedStats.push(text);
-		else if (!isAddedByBuyers(match)) matches.push(match);
+	const { stats, closingLines = [] } = item;
+	const closing = matchLines(closingLines, category);
+	// Flavour text matches nothing, while the stats of a unique without any do
+	const isFlavourText = closing.every((result) => typeof result === 'string');
+	for (const result of [...matchLines(stats, category), ...(isFlavourText ? [] : closing)]) {
+		if (typeof result === 'string') skippedStats.push(result);
+		else if (!isAddedByBuyers(result)) matches.push(result);
 	}
 
 	const totalResistance =
@@ -194,8 +217,7 @@ export function createItemSearch(
 		});
 	}
 
-	// Flavour text can't be told apart from stats on uniques, so don't report it as skipped
-	return { ...identity, options, skippedStats: isUnique ? [] : skippedStats };
+	return { ...identity, options, skippedStats };
 }
 
 /** Describes what is searched while nothing is ticked, e.g. "312 DPS and any 3 of 4 stats". */
