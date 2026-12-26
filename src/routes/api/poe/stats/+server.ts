@@ -1,7 +1,6 @@
-import { fetchPoEStats } from '$lib/server/services/stats/poe-stats-api.js';
-import { getStatsFromCache } from '$lib/server/services/stats/cache.js';
-import { attempt } from '$lib/utils/attempt.js';
-import { json } from '@sveltejs/kit';
+import { fetchPoEStats } from '#lib/server/services/stats/poe-stats-api.js';
+import { getStatsFromCache } from '#lib/server/services/stats/cache.js';
+import { attempt } from '#lib/utils/attempt.js';
 import type { RequestHandler } from './$types.js';
 
 const CACHE_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
@@ -65,7 +64,7 @@ function updateCacheAsync<T>(writeToCache: (data: T) => Promise<void>, data: T):
 }
 
 function createSuccessResponse(data: unknown, maxAge: number): Response {
-  return json(data, {
+  return Response.json(data, {
     headers: {
       'Cache-Control': `public, max-age=${maxAge}`,
       'Content-Type': 'application/json'
@@ -74,7 +73,7 @@ function createSuccessResponse(data: unknown, maxAge: number): Response {
 }
 
 function createErrorResponse(message: string, status: number = 500): Response {
-  return json(
+  return Response.json(
     { error: message },
     {
       status,

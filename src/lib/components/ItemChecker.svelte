@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { fetchStats, findStatId, extractValue } from '$lib/utils/stat-utils.js';
-	import { parseItemText } from '$lib/utils/item-parser.js';
+	import { fetchStats, findStatId, extractValue } from '#lib/utils/stat-utils.js';
+	import { parseItemText } from '#lib/utils/item-parser.js';
 	import { ITEM_CLASS_MAP } from '../constants/item-class-map.js';
 
 	type Props = {
@@ -278,8 +278,7 @@
 			id="includeItemLevel"
 			aria-checked={includeItemLevel}
 			aria-labelledby="includeItemLevel-label"
-			class="toggle-switch"
-			class:active={includeItemLevel}
+			class={['toggle-switch', { active: includeItemLevel }]}
 			onclick={() => (includeItemLevel = !includeItemLevel)}
 		>
 			<span class="toggle-knob"></span>

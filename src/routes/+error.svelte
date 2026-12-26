@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { page } from '$app/state';
 
 	const online = browser ? navigator.onLine : true;
@@ -21,8 +21,10 @@
 					href="https://github.com/Lost-Saint/Oriath-Scales"
 					target="_blank"
 					rel="noopener noreferrer"
-					aria-label="View source code on GitHub">GitHub</a
-				>. Thanks!
+					aria-label="View source code on GitHub"
+				>
+					GitHub
+				</a>. Thanks!
 			</p>
 		{:else}
 			<h1>Yikes!</h1>
@@ -39,8 +41,10 @@
 					href="https://github.com/Lost-Saint/Oriath-Scales"
 					target="_blank"
 					rel="noopener noreferrer"
-					aria-label="View source code on GitHub">GitHub</a
-				>. Thanks!
+					aria-label="View source code on GitHub"
+				>
+					GitHub
+				</a>. Thanks!
 			</p>
 		{/if}
 	{:else}

@@ -1,12 +1,11 @@
-import { searchPoETrades } from '$lib/server/services/trade/poe-trade.api.js';
-import { rateLimitService } from '$lib/server/services/trade/rate-limit.js';
-import type { ErrorResponse, TradeSearchRequest } from '$lib/types/trade-api.types.js';
-import { attempt } from '$lib/utils/attempt.js';
-import { json } from '@sveltejs/kit';
+import { searchPoETrades } from '#lib/server/services/trade/poe-trade.api.js';
+import { rateLimitService } from '#lib/server/services/trade/rate-limit.js';
+import type { ErrorResponse, TradeSearchRequest } from '#lib/types/trade-api.types.js';
+import { attempt } from '#lib/utils/attempt.js';
 import type { RequestHandler } from './$types.js';
 
 const createErrorResponse = (data: ErrorResponse, status: number): Response =>
-  json(data, { status });
+  Response.json(data, { status });
 
 const handleRateLimitError = (timeToWait: number): Response =>
   createErrorResponse(
@@ -94,5 +93,5 @@ export const POST: RequestHandler = async ({ request }) => {
   const { response, data } = searchResult;
   rateLimitService.updateFromHeaders(response.headers);
 
-  return response.ok ? json(data) : handleApiError(response);
+  return response.ok ? Response.json(data) : handleApiError(response);
 };

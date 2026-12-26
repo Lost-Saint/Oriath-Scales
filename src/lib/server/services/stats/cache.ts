@@ -1,5 +1,5 @@
-import type { StatsResult, CacheData } from '$lib/types/stats.types.js';
-import { attempt } from '$lib/utils/attempt.js';
+import type { StatsResult, CacheData } from '#lib/types/stats.types.js';
+import { attempt } from '#lib/utils/attempt.js';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 

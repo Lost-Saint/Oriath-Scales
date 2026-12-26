@@ -1,7 +1,7 @@
 <script lang="ts">
-	import ItemChecker from '$lib/components/ItemChecker.svelte';
-	import LeagueSelector from '$lib/components/LeagueSelector.svelte';
-	import Tip from '$lib/components/tip.svelte';
+	import ItemChecker from '#lib/components/ItemChecker.svelte';
+	import LeagueSelector from '#lib/components/LeagueSelector.svelte';
+	import Tip from '#lib/components/tip.svelte';
 
 	let { data } = $props();
 	let selectedLeague = $derived(data.defaultLeague);

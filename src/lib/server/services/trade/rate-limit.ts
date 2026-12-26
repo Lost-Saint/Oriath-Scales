@@ -1,4 +1,4 @@
-import type { RateLimitCheck, RateLimitState, RateLimitTier } from '$lib/types/trade-api.types.js';
+import type { RateLimitCheck, RateLimitState, RateLimitTier } from '#lib/types/trade-api.types.js';
 
 const createDefaultTiers = (): RateLimitTier[] => {
 	const now = Date.now();
