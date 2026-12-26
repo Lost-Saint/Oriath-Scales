@@ -2,7 +2,13 @@
 	import { onMount } from 'svelte';
 	import { fetchStats } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
-	import { buildTradeQuery } from '#lib/utils/trade-query.js';
+	import {
+		buildTradeQuery,
+		getRequiredMatches,
+		isSearchedByStats,
+		matchStats,
+		type SearchableStat
+	} from '#lib/utils/trade-query.js';
 	import { ITEM_CLASS_MAP } from '#lib/constants/item-class-map.js';
 
 	type Props = {
@@ -16,9 +22,15 @@
 	let loading = $state(false);
 	let includeItemLevel = $state(false);
 	let statsStatus = $state<'loading' | 'ready' | 'failed'>('loading');
-	let skippedStats = $state.raw<string[]>([]);
 	let blockedTradeUrl = $state<string | null>(null);
 	let itemDisplayHtml = $state('');
+	let requiredStats = $state.raw<SearchableStat[]>([]);
+
+	const parsedItem = $derived(parseItemText(itemText));
+	const matchedStats = $derived(
+		statsStatus === 'ready' ? matchStats(parsedItem) : { stats: [], skippedStats: [] }
+	);
+	const canPickStats = $derived(isSearchedByStats(parsedItem) && matchedStats.stats.length > 1);
 
 	async function loadStats() {
 		statsStatus = 'loading';
@@ -39,7 +51,6 @@
 	});
 
 	async function handleSearch() {
-		skippedStats = [];
 		blockedTradeUrl = null;
 
 		if (!itemText.trim()) {
@@ -51,16 +62,12 @@
 		error = null;
 
 		try {
-			const parsedItem = parseItemText(itemText);
-
 			if (parsedItem.itemClass && !ITEM_CLASS_MAP[parsedItem.itemClass]) {
 				error = `Item type "${parsedItem.itemClass}" is not supported yet`;
-				loading = false;
 				return;
 			}
 
-			const { query, skippedStats: unmatched } = buildTradeQuery(parsedItem, { includeItemLevel });
-			skippedStats = unmatched;
+			const query = buildTradeQuery(parsedItem, matchedStats, { includeItemLevel, requiredStats });
 
 			if (!query) {
 				error = 'No valid stats found to search for';
@@ -152,17 +159,29 @@
 		);
 	}
 
+	/** Hides advanced-copy roll ranges, e.g. 104(100-119) */
+	function formatStat(text: string): string {
+		return text.replace(/(\d)\([^)]*\)/g, '$1');
+	}
+
+	function setItemText(text: string) {
+		itemText = text;
+		requiredStats = [];
+		blockedTradeUrl = null;
+		if (statsStatus !== 'failed') error = null;
+	}
+
 	function handlePaste(e: ClipboardEvent) {
 		e.preventDefault();
 		const text = e.clipboardData?.getData('text') || '';
-		itemText = text;
+		setItemText(text);
 		itemDisplayHtml = formatItemText(text);
 	}
 
 	function handleInput(e: Event) {
 		const target = e.target;
 		if (target instanceof HTMLDivElement) {
-			itemText = target.innerText || '';
+			setItemText(target.innerText || '');
 		}
 	}
 </script>
@@ -199,11 +218,40 @@
 		</div>
 	{/if}
 
-	{#if skippedStats.length > 0}
+	{#if canPickStats}
+		<fieldset class="stat-picker">
+			<legend>Which stats matter?</legend>
+			<p class="stat-picker-hint" id="stat-picker-hint" aria-live="polite">
+				{#if requiredStats.length > 0}
+					Listings must have {requiredStats.length === 1
+						? 'the ticked stat'
+						: `all ${requiredStats.length} ticked stats`}. The rest are ignored.
+				{:else}
+					Tick the ones a listing must have, or leave them all empty to match
+					{matchedStats.stats.length === 2
+						? 'both'
+						: `any ${getRequiredMatches(matchedStats.stats.length)} of ${matchedStats.stats.length}`}.
+				{/if}
+			</p>
+			{#each matchedStats.stats as stat (stat)}
+				<label class="stat-option">
+					<input
+						type="checkbox"
+						bind:group={requiredStats}
+						value={stat}
+						aria-describedby="stat-picker-hint"
+					/>
+					{formatStat(stat.text)}
+				</label>
+			{/each}
+		</fieldset>
+	{/if}
+
+	{#if matchedStats.skippedStats.length > 0}
 		<div class="notice" role="status">
-			<p>These lines couldn't be matched, so they weren't part of the search:</p>
+			<p>These lines couldn't be matched, so they aren't part of the search:</p>
 			<ul>
-				{#each skippedStats as stat, i (i)}
+				{#each matchedStats.skippedStats as stat, i (i)}
 					<li>{stat}</li>
 				{/each}
 			</ul>
@@ -321,6 +369,56 @@
 		border-radius: 0.5rem;
 		color: var(--ui-error-text);
 		font-size: var(--font-size-sm);
+	}
+
+	.stat-picker {
+		min-width: 0;
+		margin: 0;
+		padding: 0.75rem;
+		background-color: var(--ui-element-bg);
+		border: 1px solid var(--ui-border);
+		border-radius: 0.5rem;
+		font-family: var(--font-secondary);
+		font-size: var(--font-size-sm);
+	}
+
+	.stat-picker legend {
+		padding: 0 0.25rem;
+		color: var(--text-accent);
+		font-weight: var(--fw-medium);
+	}
+
+	.stat-picker-hint {
+		margin: 0 0 0.5rem;
+		color: var(--text-secondary);
+	}
+
+	.stat-option {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		min-height: 2.5rem;
+		padding: 0.25rem 0.5rem;
+		border-radius: 0.375rem;
+		cursor: pointer;
+	}
+
+	.stat-option:hover {
+		background-color: var(--ui-hover-bg);
+	}
+
+	.stat-option input {
+		flex-shrink: 0;
+		width: 1.125rem;
+		height: 1.125rem;
+		margin: 0;
+		accent-color: var(--primary-accent);
+		cursor: pointer;
+	}
+
+	.stat-option input:focus-visible {
+		outline: 2px solid var(--primary-accent);
+		outline-offset: 2px;
 	}
 
 	.notice {

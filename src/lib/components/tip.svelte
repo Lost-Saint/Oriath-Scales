@@ -85,7 +85,9 @@
 				</svg>
 			</div>
 			<div>
-				<p class="step-description">Choose whether to include item level in your search results</p>
+				<p class="step-description">
+					Tick the stats that matter most, and choose whether to include item level
+				</p>
 			</div>
 		</div>
 		<div class="step">
