@@ -18,7 +18,7 @@
     "lint:fix": "eslint . --fix",
     "prelint": "bun run format",
     "format": "prettier --write '{src,tests}/**/*.{js,ts,svelte}'",
-    "update-cache": "tsx scripts/updateStatsCache.ts"
+    "update-cache": "tsx scripts/updateCache.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

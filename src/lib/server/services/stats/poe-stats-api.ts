@@ -1,32 +1,11 @@
 import type { StatsResult } from '#lib/types/stats.types.js';
-import { PUBLIC_EXILE_CONTACT_EMAIL } from '$app/env/private';
-import { HttpError } from '#lib/server/services/http-error.js';
-import { attempt } from '#lib/utils/attempt.js';
+import { fetchPoeJson } from '#lib/server/services/poe-fetch.js';
+import { isObject } from '#lib/utils/saved-searches.js';
 
 export async function fetchPoEStats(): Promise<StatsResult> {
-	const [fetchError, response] = await attempt(
-		fetch('https://www.pathofexile.com/api/trade2/data/stats', {
-			headers: {
-				'User-Agent': `OAuth oriath-scales/1.0.0 (contact: ${PUBLIC_EXILE_CONTACT_EMAIL})`,
-				Accept: 'application/json'
-			},
-			signal: AbortSignal.timeout(10_000)
-		})
-	);
-	if (fetchError) {
-		throw new Error(`Failed to fetch PoE stats: Connection error: ${fetchError.message}`);
-	}
-
-	if (!response.ok) throw new HttpError(response);
-
-	const [jsonError, statsData] = await attempt(response.json());
-	if (jsonError) {
-		throw new Error(`Failed to parse stats response: ${jsonError.message}`);
-	}
-
-	if (!statsData || !Array.isArray(statsData.result)) {
+	const stats = await fetchPoeJson('https://www.pathofexile.com/api/trade2/data/stats', 10_000);
+	if (!isObject(stats) || !Array.isArray(stats.result)) {
 		throw new Error('Invalid API response: missing or invalid "result" array');
 	}
-
-	return statsData as StatsResult;
+	return { result: stats.result };
 }

@@ -17,7 +17,8 @@
 			<h3>Search</h3>
 			<p>
 				See prices for items that share most of its stats, with similar or better rolls, on the
-				official trade site. Use Share to send someone a link to your item
+				official trade site. Currency, runes and gems show their price right away. Use Share to send
+				someone a link to your item
 			</p>
 		</li>
 	</ol>

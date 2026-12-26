@@ -31,7 +31,7 @@ The rest of this document is meant to help you navigate the codebase and make ch
 - `src/lib/constants` - the map from item classes to trade categories.
 - `src/lib/types` - types shared by more than one file.
 - `src/styles` - global CSS and the color, font and size variables.
-- `scripts` - the script that refreshes `stats.json`.
+- `scripts` - the script that refreshes the files in `src/lib/server/cache`.
 - `tests` - unit tests. `tests/fixtures` holds real item text copied from the game.
 
 ## Three ways to hurt yourself
@@ -44,7 +44,8 @@ The rest of this document is meant to help you navigate the codebase and make ch
 
 - **Local and global stats have different ids.** "+30 to maximum Energy Shield" on a chest is not the same trade stat as on a ring. The wrong id returns zero results and no error. See `isLocalStat`.
 - **Labels are also keys.** Ticked stats and edited minimums are stored by the option's label. If you reword a label, saved searches lose their ticks for it.
-- **The app needs `src/lib/server/cache/stats.json`.** The server uses it when the trade API is down, and the tests read it. Don't edit it by hand. Run `bun run update-cache`, which needs `PUBLIC_EXILE_CONTACT_EMAIL`.
+- **The app needs the files in `src/lib/server/cache`.** The server uses `stats.json` when the trade API is down, and the tests read it. `exchange-items.json` names the items on the currency exchange, so new items have no price until it is refreshed. Don't edit them by hand. Run `bun run update-cache`, which needs `PUBLIC_EXILE_CONTACT_EMAIL`.
+- **Don't convert currency prices.** Show the currency the item really sold for. Few players trade Divines for Exalted Orbs, so going through that rate is 10% off.
 - **TypeScript stays on 6.** `typescript-eslint` doesn't support 7 yet.
 - **`bun run lint` changes files.** It runs Prettier on `src` and `tests` first.
 

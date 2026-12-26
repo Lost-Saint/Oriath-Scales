@@ -16,6 +16,7 @@
 * Instant Item Parsing: Simply copy and paste your item directly from Path of Exile 2
 * Smart Stat Matching: Matches item statistics to the official trade stats, and tells you about any it can't
 * Official Trade Integration: Opens your search on the official Path of Exile trade site, with up-to-date prices
+* Currency Prices: Paste currency, runes, omens or uncut gems to see what players pay for them, and how that changed since yesterday
 * Share Links: Send someone a link that opens your item with the stats you picked
 * League Support: Compatible with current Path of Exile 2 leagues
 * Clean Interface: Intuitive design optimized for quick price checking
@@ -47,6 +48,6 @@
 
 <div align="left">
 
-Oriath Scales is an independent tool and is not affiliated with Grinding Gear Games or Path of Exile. All item data and prices are retrieved from the official Path of Exile trade API. This tool is provided "as is" for the convenience of the Path of Exile community.
+Oriath Scales is an independent tool and is not affiliated with Grinding Gear Games or Path of Exile. All item data and prices are retrieved from the official Path of Exile trade and currency exchange APIs, and currency names from [RePoE](https://github.com/repoe-fork/poe2). This tool is provided "as is" for the convenience of the Path of Exile community.
 
 </div>

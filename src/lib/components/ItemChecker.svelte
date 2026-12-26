@@ -16,6 +16,7 @@
 		type SearchSettings
 	} from '#lib/utils/saved-searches.js';
 	import { createShareHash, isShareHash, readShareHash } from '#lib/utils/share-link.js';
+	import ExchangePrice from '#lib/components/ExchangePrice.svelte';
 	import SavedSearches from '#lib/components/SavedSearches.svelte';
 	import StatPicker from '#lib/components/StatPicker.svelte';
 	import Tip from '#lib/components/tip.svelte';
@@ -53,10 +54,15 @@
 			: null
 	);
 
+	/** Currency, runes, gems and the like have no stats to search for, only a price. */
+	const exchangeItem = $derived(
+		parsedItem.itemClass && !ITEM_CLASS_MAP[parsedItem.itemClass] ? parsedItem.name : undefined
+	);
+
 	const tradeQuery = $derived(itemSearch && buildTradeQuery(parsedItem, itemSearch, settings));
 	const searchProblem = $derived.by(() => {
 		const { itemClass } = parsedItem;
-		if (!itemSearch) return null;
+		if (!itemSearch || exchangeItem) return null;
 		if (itemClass && !ITEM_CLASS_MAP[itemClass]) {
 			return `Item type "${itemClass}" is not supported yet`;
 		}
@@ -76,7 +82,7 @@
 	);
 
 	$effect(() => {
-		if (!tradeQuery || searchProblem) return;
+		if (!tradeQuery || searchProblem || exchangeItem) return;
 		return keepCurrent(createTradeUrl(league, tradeQuery), (url) => (tradeUrl = url));
 	});
 
@@ -315,7 +321,11 @@
 	<div class="search">
 		{#if hasItem || statsStatus === 'failed' || error}
 			<div class="search-panel panel">
-				{#if itemSearch && itemSearch.skippedStats.length > 0}
+				{#if exchangeItem}
+					<ExchangePrice name={exchangeItem} {itemText} {league} />
+				{/if}
+
+				{#if itemSearch && !exchangeItem && itemSearch.skippedStats.length > 0}
 					<div class="notice" role="status">
 						<h3>
 							<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
@@ -337,7 +347,7 @@
 					</div>
 				{/if}
 
-				{#if itemSearch && itemSearch.options.length > 0}
+				{#if itemSearch && !exchangeItem && itemSearch.options.length > 0}
 					<StatPicker
 						search={itemSearch}
 						bind:ticked={settings.ticked}
@@ -345,7 +355,7 @@
 					/>
 				{/if}
 
-				{#if hasItem}
+				{#if hasItem && !exchangeItem}
 					<div class="settings" id="search-settings" tabindex="-1">
 						<label class="setting">
 							<span>Sellers</span>
@@ -375,7 +385,7 @@
 				<div class={['footer', { failed: statsStatus === 'failed' }]}>
 					{#if hasItem || statsStatus === 'failed'}
 						<div class="actions">
-							{#if itemSearch && !searchProblem}
+							{#if itemSearch && !searchProblem && !exchangeItem}
 								<a
 									class="search-button"
 									href={tradeUrl}
@@ -384,7 +394,7 @@
 								>
 									Search on PoE Trade
 								</a>
-							{:else}
+							{:else if !exchangeItem || statsStatus === 'failed'}
 								<button
 									class="search-button"
 									type="button"
@@ -400,7 +410,7 @@
 									{/if}
 								</button>
 							{/if}
-							{#if itemSearch}
+							{#if itemSearch || exchangeItem}
 								<button class="side-button" type="button" onclick={saveSearch}>
 									<span aria-live="polite">{isSaved ? 'Saved' : 'Save'}</span>
 								</button>
