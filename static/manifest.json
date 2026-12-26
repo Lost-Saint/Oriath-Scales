@@ -22,33 +22,27 @@
     ],
     "icons": [
         {
-            "src": "/assets/images/svelte-android-chrome-96.png",
+            "src": "/assets/icon-192.png",
             "type": "image/png",
-            "sizes": "96x96",
-            "purpose": "any"
-        },
-        {
-            "src": "/assets/images/svelte-android-chrome-256.png",
-            "type": "image/png",
-            "sizes": "256x256",
-            "purpose": "any"
-        },
-        {
-            "src": "/assets/images/svelte-android-chrome-192.png",
             "sizes": "192x192",
+            "purpose": "any"
+        },
+        {
+            "src": "/assets/icon-192.png",
             "type": "image/png",
+            "sizes": "192x192",
             "purpose": "maskable"
         },
         {
-            "src": "/assets/images/svelte-android-chrome-256.png",
-            "sizes": "256x256",
+            "src": "/assets/icon-512.png",
             "type": "image/png",
-            "purpose": "maskable"
-        },
-        {
-            "src": "/assets/images/svelte-android-chrome-512.png",
             "sizes": "512x512",
+            "purpose": "any"
+        },
+        {
+            "src": "/assets/icon-512.png",
             "type": "image/png",
+            "sizes": "512x512",
             "purpose": "maskable"
         }
     ]

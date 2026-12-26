@@ -31,8 +31,7 @@
 			<div class="links-buttons">
 				<a
 					class="link-github"
-					data-umami-event="github link"
-					href="https://github.com/Lost-Saint/Tome-of-Trade"
+					href="https://github.com/Lost-Saint/Oriath-Scales"
 					target="_blank"
 					rel="noopener noreferrer"
 					aria-label="View source code on GitHub"
@@ -46,7 +45,6 @@
 				</a>
 				<a
 					class="link-coffee"
-					data-umami-event="buymecoffee link"
 					href="https://buymeacoffee.com/lost.saint"
 					target="_blank"
 					rel="noopener noreferrer"

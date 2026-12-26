@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { parseItemText } from '../src/lib/utils/item-parser.js';
-import { fetchStats, findStatId, normalizeStatText } from '../src/lib/utils/stat-utils.js';
+import { buildStatFilter, fetchStats, normalizeStatText } from '../src/lib/utils/stat-utils.js';
 
 test('normalizes PoE 2 advanced-copy roll ranges and modifier markers', () => {
 	assert.equal(normalizeStatText('+104(100-119) to maximum Life'), '# to maximum life');
@@ -13,7 +13,7 @@ test('normalizes PoE 2 advanced-copy roll ranges and modifier markers', () => {
 	);
 });
 
-test('matches supplied gloves to correct PoE 2 stat namespaces', async () => {
+async function loadStatsFixture() {
 	const cache = JSON.parse(
 		await readFile(new URL('../src/lib/server/cache/stats.json', import.meta.url), 'utf8')
 	) as { data: unknown };
@@ -25,12 +25,27 @@ test('matches supplied gloves to correct PoE 2 stat namespaces', async () => {
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
+}
+
+test('can retry straight after the stats fail to load', async () => {
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = async () => new Response(null, { status: 500 });
+	try {
+		await assert.rejects(fetchStats());
+	} finally {
+		globalThis.fetch = originalFetch;
+	}
+	await loadStatsFixture();
+});
+
+test('matches supplied gloves to correct PoE 2 stat namespaces', async () => {
+	await loadStatsFixture();
 
 	const itemText = await readFile(
 		new URL('./fixtures/poe2-rare-gloves.txt', import.meta.url),
 		'utf8'
 	);
-	const ids = parseItemText(itemText).stats.map(findStatId);
+	const ids = parseItemText(itemText).stats.map((stat) => buildStatFilter(stat)?.id);
 
 	assert.deepEqual(ids, [
 		'rune.stat_3299347043',
@@ -40,4 +55,33 @@ test('matches supplied gloves to correct PoE 2 stat namespaces', async () => {
 		'explicit.stat_3556824919',
 		'explicit.stat_328541901'
 	]);
+});
+
+test('searches reduced stats as their negated increased counterpart', async () => {
+	await loadStatsFixture();
+	const increased = buildStatFilter('15% increased Attribute Requirements');
+	assert.ok(increased);
+	assert.deepEqual(increased.value, { min: 15 });
+	assert.deepEqual(buildStatFilter('15% reduced Attribute Requirements'), {
+		id: increased.id,
+		value: { max: -15 }
+	});
+});
+
+test('matches singular and "an additional" wording', async () => {
+	await loadStatsFixture();
+	assert.equal(buildStatFilter('+2 Charm Slots')?.id, buildStatFilter('+1 Charm Slot')?.id);
+	const plural = buildStatFilter('Bow Attacks fire 2 additional Arrows');
+	assert.ok(plural);
+	assert.deepEqual(buildStatFilter('Bow Attacks fire an additional Arrow'), {
+		id: plural.id,
+		value: { min: 1 }
+	});
+});
+
+test('does not match text that is not a stat', async () => {
+	await loadStatsFixture();
+	for (const line of ['Sanctified', 'Fractured Item', 'Foil Unique', 'Fire', 'Life', '']) {
+		assert.equal(buildStatFilter(line), null, line);
+	}
 });

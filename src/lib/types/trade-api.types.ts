@@ -7,6 +7,7 @@ export interface RateLimitTier {
 
 export interface RateLimitState {
 	tiers: RateLimitTier[];
+	restrictedUntil: number;
 }
 
 export interface RateLimitCheck {

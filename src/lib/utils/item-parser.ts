@@ -3,10 +3,15 @@ import type { ParsedItem } from '#lib/types/trade-query.types.js';
 const SEPARATOR = /^-{8,}$/;
 const NON_MODIFIER_LINES = new Set([
 	'Corrupted',
+	'Twice Corrupted',
+	'Sanctified',
 	'Unidentified',
 	'Mirrored',
 	'Split',
-	'Synthesised Item'
+	'Synthesised Item',
+	'Fractured Item',
+	'Desecrated Prefix',
+	'Desecrated Suffix'
 ]);
 
 function valueAfterLabel(line: string, label: string): string {
@@ -17,6 +22,7 @@ function isModifierLine(line: string): boolean {
 	return (
 		!SEPARATOR.test(line) &&
 		!line.startsWith('{') &&
+		!/^\(.*\)$/.test(line) && // Reminder text
 		!line.startsWith('Note:') &&
 		!NON_MODIFIER_LINES.has(line)
 	);

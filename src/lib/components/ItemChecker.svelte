@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { fetchStats, findStatId, extractValue } from '#lib/utils/stat-utils.js';
+	import { onMount } from 'svelte';
+	import { buildStatFilter, fetchStats, type StatFilter } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
 	import { ITEM_CLASS_MAP } from '../constants/item-class-map.js';
 
@@ -13,35 +14,35 @@
 	let error = $state<string | null>(null);
 	let loading = $state(false);
 	let includeItemLevel = $state(false);
-	let isStatsLoaded = $state(false);
+	let statsStatus = $state<'loading' | 'ready' | 'failed'>('loading');
+	let skippedStats = $state.raw<string[]>([]);
+	let blockedTradeUrl = $state<string | null>(null);
 	let itemDisplayHtml = $state('');
 
-	$effect(() => {
-		let cancelled = false;
+	async function loadStats() {
+		statsStatus = 'loading';
+		error = null;
 
-		void fetchStats()
-			.then(() => {
-				if (!cancelled) isStatsLoaded = true;
-			})
-			.catch((err: unknown) => {
-				if (cancelled) return;
-				error = 'Failed to load item stats database';
-				console.error('Failed to load stats:', err);
-			});
+		try {
+			await fetchStats();
+			statsStatus = 'ready';
+		} catch (err) {
+			statsStatus = 'failed';
+			error = 'Failed to load item stats database';
+			console.error('Failed to load stats:', err);
+		}
+	}
 
-		return () => {
-			cancelled = true;
-		};
+	onMount(() => {
+		void loadStats();
 	});
 
 	async function handleSearch() {
+		skippedStats = [];
+		blockedTradeUrl = null;
+
 		if (!itemText.trim()) {
 			error = 'Please paste an item first';
-			return;
-		}
-
-		if (!isStatsLoaded) {
-			error = 'Item stats database is not ready yet. Please try again in a moment.';
 			return;
 		}
 
@@ -90,28 +91,14 @@
 					}
 				};
 			} else {
-				const statFilters = parsedItem.stats
-					.map((stat) => {
-						const statId = findStatId(stat);
-						if (!statId) {
-							console.log('No stat ID found for:', stat);
-							return null;
-						}
-
-						const value = extractValue(stat);
-						console.log('Found stat:', {
-							id: statId,
-							value,
-							originalStat: stat
-						});
-
-						return {
-							id: statId,
-							value: { min: value },
-							disabled: false
-						};
-					})
-					.filter((filter): filter is NonNullable<typeof filter> => filter !== null);
+				const statFilters: (StatFilter & { disabled: boolean })[] = [];
+				const unmatched: string[] = [];
+				for (const stat of parsedItem.stats) {
+					const filter = buildStatFilter(stat);
+					if (filter) statFilters.push({ ...filter, disabled: false });
+					else unmatched.push(stat);
+				}
+				skippedStats = unmatched;
 
 				if (statFilters.length === 0) {
 					error = 'No valid stats found to search for';
@@ -157,9 +144,10 @@
 			});
 
 			if (!response.ok) {
-				const errorData: { error?: string } = await response.json();
+				const errorData: { error?: string; retryAfter?: number } = await response.json();
 				if (response.status === 429) {
-					throw new Error('Too many requests. Please wait a moment and try again.');
+					const wait = errorData.retryAfter ? `${errorData.retryAfter} seconds` : 'a moment';
+					throw new Error(`Too many requests. Please wait ${wait} and try again.`);
 				}
 				throw new Error(errorData.error || 'Search failed');
 			}
@@ -168,11 +156,10 @@
 			const data: SearchResponse = await response.json();
 
 			if (data.id) {
-				const tradeUrl = `https://www.pathofexile.com/trade2/search/${league}/${data.id}`;
+				const tradeUrl = `https://www.pathofexile.com/trade2/search/${encodeURIComponent(league)}/${data.id}`;
 				const newWindow = window.open(tradeUrl, '_blank');
 				if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
-					error = 'Popup was blocked. Please allow popups for this site and try again.';
-					console.log('Trade URL:', tradeUrl);
+					blockedTradeUrl = tradeUrl;
 				}
 			} else {
 				throw new Error('No search ID returned');
@@ -271,6 +258,26 @@
 		</div>
 	{/if}
 
+	{#if blockedTradeUrl}
+		<div class="notice" role="status">
+			Your browser blocked the popup.
+			<a href={blockedTradeUrl} target="_blank" rel="noopener noreferrer external">
+				Open the results on PoE Trade
+			</a>
+		</div>
+	{/if}
+
+	{#if skippedStats.length > 0}
+		<div class="notice" role="status">
+			<p>These lines couldn't be matched, so they weren't part of the search:</p>
+			<ul>
+				{#each skippedStats as stat, i (i)}
+					<li>{stat}</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+
 	<div class="option-container">
 		<span id="includeItemLevel-label" class="option-label">Include item level in search</span>
 		<button
@@ -287,9 +294,8 @@
 
 	<button
 		class="search-button"
-		data-umami-event="Search button"
-		onclick={handleSearch}
-		disabled={loading || !isStatsLoaded}
+		onclick={statsStatus === 'failed' ? loadStats : handleSearch}
+		disabled={loading || statsStatus === 'loading'}
 	>
 		{#if loading}
 			<div class="loading-indicator">
@@ -302,8 +308,10 @@
 				</svg>
 				Searching...
 			</div>
-		{:else if !isStatsLoaded}
+		{:else if statsStatus === 'loading'}
 			Loading item stats…
+		{:else if statsStatus === 'failed'}
+			Retry loading item stats
 		{:else}
 			Search on PoE Trade
 		{/if}
@@ -381,6 +389,25 @@
 		border-radius: 0.5rem;
 		color: var(--ui-error-text);
 		font-size: var(--font-size-sm);
+	}
+
+	.notice {
+		padding: 0.75rem;
+		background-color: var(--ui-element-bg);
+		border: 1px solid var(--ui-border);
+		border-radius: 0.5rem;
+		color: var(--text-secondary);
+		font-family: var(--font-secondary);
+		font-size: var(--font-size-sm);
+	}
+
+	.notice a {
+		color: var(--text-accent);
+	}
+
+	.notice ul {
+		margin: 0.5rem 0 0;
+		padding-left: 1.25rem;
 	}
 
 	.option-container {

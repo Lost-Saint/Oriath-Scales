@@ -18,7 +18,7 @@ First off, thank you for considering contributing to Oriath Scales! We appreciat
 
 ## 1. Code of Conduct
 
-Please review our [Code of Conduct](./CODE_OF_CONDUCT.md) before contributing. We expect all contributors to adhere to these guidelines to foster a welcoming and inclusive community.
+Please be kind and respectful. We expect all contributors to help foster a welcoming and inclusive community.
 
 ## 2. Ways to Contribute
 
@@ -87,12 +87,12 @@ We encourage contributions via pull requests (PRs)! Here's the process:
 To get started with development:
 
 1.  **Clone the Repository:** `git clone https://github.com/Lost-Saint/Oriath-Scales.git`
-2.  **Install Dependencies:** `pnpm install`
-3.  **Run the Development Server:** `pnpm dev` (this will start the docs development server, as well as watch/build the library when changes are made)
+2.  **Install Dependencies:** `bun install`
+3.  **Run the Development Server:** `bun run dev`
 
 ## 7. Coding Style
 
-We use [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/) to enforce a consistent coding style. Please ensure your code adheres to these guidelines. You can run `pnpm lint` to check for linting errors and `pnpm format` to automatically format your code.
+We use [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/) to enforce a consistent coding style. Please ensure your code adheres to these guidelines. You can run `bun run lint` to check for linting errors and `bun run format` to automatically format your code.
 
 - Follow existing naming conventions (e.g., camelCase for variables and functions, PascalCase for components).
 - Write clear and concise code.

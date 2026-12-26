@@ -14,7 +14,7 @@
 <div align="left">
 
 * Instant Item Parsing: Simply copy and paste your item directly from Path of Exile 2
-* Smart Stat Matching: Advanced fuzzy search algorithm to accurately match item statistics
+* Smart Stat Matching: Matches item statistics to the official trade stats, and tells you about any it can't
 * Official Trade Integration: Direct connection to Path of Exile's official trade API
 * Real-time Price Data: Get up-to-date market prices instantly
 * League Support: Compatible with current Path of Exile 2 leagues
@@ -47,6 +47,6 @@
 
 <div align="left">
 
-Tome of Trade is an independent tool and is not affiliated with Grinding Gear Games or Path of Exile. All item data and prices are retrieved from the official Path of Exile trade API. This tool is provided "as is" for the convenience of the Path of Exile community.
+Oriath Scales is an independent tool and is not affiliated with Grinding Gear Games or Path of Exile. All item data and prices are retrieved from the official Path of Exile trade API. This tool is provided "as is" for the convenience of the Path of Exile community.
 
 </div>

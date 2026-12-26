@@ -28,6 +28,6 @@ body:
       options:
         - annoyance
         - blocking an upgrade
-        - blocking all usage of Tome of Trade
+        - blocking all usage of Oriath Scales
     validations:
       required: true
