@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { buildStatFilter, fetchStats, type StatFilter } from '#lib/utils/stat-utils.js';
+	import { fetchStats } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
-	import { ITEM_CLASS_MAP } from '../constants/item-class-map.js';
+	import { buildTradeQuery } from '#lib/utils/trade-query.js';
+	import { ITEM_CLASS_MAP } from '#lib/constants/item-class-map.js';
 
 	type Props = {
 		league: string;
@@ -58,81 +59,12 @@
 				return;
 			}
 
-			const baseQuery = {
-				query: {
-					status: { option: 'online' },
-					stats: [{ type: 'and', filters: [], disabled: false }]
-				},
-				sort: { price: 'asc' }
-			};
+			const { query, skippedStats: unmatched } = buildTradeQuery(parsedItem, { includeItemLevel });
+			skippedStats = unmatched;
 
-			let query;
-			if (parsedItem.rarity === 'Unique' && parsedItem.name && parsedItem.baseType) {
-				query = {
-					...baseQuery,
-					query: {
-						...baseQuery.query,
-						name: parsedItem.name,
-						type: parsedItem.baseType,
-						filters: {
-							type_filters: {
-								filters: {
-									...(parsedItem.itemClass && {
-										category: { option: ITEM_CLASS_MAP[parsedItem.itemClass] }
-									}),
-									...(parsedItem.itemLevel &&
-										includeItemLevel && {
-											ilvl: { min: parsedItem.itemLevel }
-										})
-								},
-								disabled: false
-							}
-						}
-					}
-				};
-			} else {
-				const statFilters: (StatFilter & { disabled: boolean })[] = [];
-				const unmatched: string[] = [];
-				for (const stat of parsedItem.stats) {
-					const filter = buildStatFilter(stat);
-					if (filter) statFilters.push({ ...filter, disabled: false });
-					else unmatched.push(stat);
-				}
-				skippedStats = unmatched;
-
-				if (statFilters.length === 0) {
-					error = 'No valid stats found to search for';
-					loading = false;
-					return;
-				}
-
-				query = {
-					...baseQuery,
-					query: {
-						...baseQuery.query,
-						stats: [
-							{
-								type: 'and',
-								filters: statFilters,
-								disabled: false
-							}
-						],
-						filters: {
-							type_filters: {
-								filters: {
-									...(parsedItem.itemClass && {
-										category: { option: ITEM_CLASS_MAP[parsedItem.itemClass] }
-									}),
-									...(parsedItem.itemLevel &&
-										includeItemLevel && {
-											ilvl: { min: parsedItem.itemLevel }
-										})
-								},
-								disabled: false
-							}
-						}
-					}
-				};
+			if (!query) {
+				error = 'No valid stats found to search for';
+				return;
 			}
 
 			const response = await fetch('/api/poe/search', {

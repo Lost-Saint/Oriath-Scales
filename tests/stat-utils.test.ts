@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { loadStatsFixture } from './load-stats.js';
 import { parseItemText } from '../src/lib/utils/item-parser.js';
 import { buildStatFilter, fetchStats, normalizeStatText } from '../src/lib/utils/stat-utils.js';
 
@@ -12,20 +13,6 @@ test('normalizes PoE 2 advanced-copy roll ranges and modifier markers', () => {
 		'#% increased critical damage bonus'
 	);
 });
-
-async function loadStatsFixture() {
-	const cache = JSON.parse(
-		await readFile(new URL('../src/lib/server/cache/stats.json', import.meta.url), 'utf8')
-	) as { data: unknown };
-	const originalFetch = globalThis.fetch;
-	globalThis.fetch = async () => new Response(JSON.stringify(cache.data));
-
-	try {
-		await fetchStats();
-	} finally {
-		globalThis.fetch = originalFetch;
-	}
-}
 
 test('can retry straight after the stats fail to load', async () => {
 	const originalFetch = globalThis.fetch;
@@ -61,10 +48,10 @@ test('searches reduced stats as their negated increased counterpart', async () =
 	await loadStatsFixture();
 	const increased = buildStatFilter('15% increased Attribute Requirements');
 	assert.ok(increased);
-	assert.deepEqual(increased.value, { min: 15 });
+	assert.deepEqual(increased.value, { min: 14 });
 	assert.deepEqual(buildStatFilter('15% reduced Attribute Requirements'), {
 		id: increased.id,
-		value: { max: -15 }
+		value: { max: -14 }
 	});
 });
 
@@ -84,4 +71,13 @@ test('does not match text that is not a stat', async () => {
 	for (const line of ['Sanctified', 'Fractured Item', 'Foil Unique', 'Fire', 'Life', '']) {
 		assert.equal(buildStatFilter(line), null, line);
 	}
+});
+
+test('allows slightly worse rolls but keeps small values exact', async () => {
+	await loadStatsFixture();
+	const value = (line: string) => buildStatFilter(line)?.value;
+	assert.deepEqual(value('+104(100-119) to maximum Life'), { min: 94 });
+	assert.deepEqual(value('+30% to Cold Resistance'), { min: 27 });
+	assert.deepEqual(value('-10% to Cold Resistance'), { min: -11 });
+	assert.deepEqual(value('+1 to Level of all Minion Skills'), { min: 1 });
 });

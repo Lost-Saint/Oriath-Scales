@@ -112,7 +112,9 @@
 				</svg>
 			</div>
 			<div>
-				<p class="step-description">Click "Search on PoE Trade" to see current market prices</p>
+				<p class="step-description">
+					Click "Search on PoE Trade" to see prices for items with similar or better rolls
+				</p>
 			</div>
 		</div>
 	</div>

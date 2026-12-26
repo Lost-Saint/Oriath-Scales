@@ -8,7 +8,8 @@ export async function fetchPoEStats(): Promise<StatsResult> {
 			headers: {
 				'User-Agent': `OAuth oriath-scales/1.0.0 (contact: ${PUBLIC_EXILE_CONTACT_EMAIL})`,
 				Accept: 'application/json'
-			}
+			},
+			signal: AbortSignal.timeout(10_000)
 		})
 	);
 	if (fetchError) {

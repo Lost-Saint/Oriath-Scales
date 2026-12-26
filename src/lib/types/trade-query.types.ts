@@ -7,24 +7,26 @@ export interface ParsedItem {
 	baseType?: string;
 }
 
+export interface StatFilter {
+	id: string;
+	value: { min: number } | { max: number };
+}
+
 export interface SearchQuery {
 	query: {
 		status: { option: string };
 		stats: Array<{
 			type: string;
-			filters: Array<{
-				id: string;
-				disabled: boolean;
-				value: { min: number };
-			}>;
+			filters: Array<StatFilter & { disabled: boolean }>;
 			disabled: boolean;
 		}>;
 		name?: string;
 		type?: string;
-		filters?: {
+		filters: {
 			type_filters: {
 				filters: {
 					category?: { option: string };
+					rarity?: { option: string };
 					ilvl?: { min: number };
 				};
 				disabled: boolean;
