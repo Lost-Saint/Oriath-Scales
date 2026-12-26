@@ -1,4 +1,5 @@
 import type { StatGroup, StatOption } from '#lib/types/stats.types.js';
+import type { StatFilter } from '#lib/types/trade-query.types.js';
 import { attempt } from '#lib/utils/attempt.js';
 
 function isStatsApiResponse(data: unknown): data is { result: StatGroup[]; error?: string } {
@@ -43,11 +44,6 @@ interface OptimizedStatsCache {
 	timestamp: number;
 }
 
-export interface StatFilter {
-	id: string;
-	value: { min: number } | { max: number };
-}
-
 interface StatSearchConfiguration {
 	normalizedMap: Map<string, StatOption>;
 	/** Looser wording -> stat. Null when several different stats share that wording. */
@@ -69,6 +65,8 @@ function statNamespace(stat: StatOption): string {
 }
 
 function requestedNamespace(statText: string): string {
+	if (/^Grants Skill: Level \d/i.test(statText)) return 'skill';
+
 	const marker = statText.match(
 		/\((implicit|fractured|crafted|enchant|rune|augment|desecrated)\)\s*$/i
 	)?.[1];
@@ -240,12 +238,12 @@ class StatsManager {
 
 		const namespace = requestedNamespace(statText);
 		const searchConfig = this.getSearchConfiguration(namespace);
-		const value = extractValue(statText);
+		const minimum = lowerRoll(extractValue(statText));
 
 		const match = this.findMatch(cleanInput, searchConfig);
 		if (match) {
 			this.logMatch(cleanInput, match, namespace);
-			return { id: match.id, value: { min: value } };
+			return { id: match.id, value: { min: minimum } };
 		}
 
 		// The trade API lists most stats only as "increased"/"more", so "15% reduced X" has to be
@@ -254,7 +252,7 @@ class StatsManager {
 		const inverseMatch = inverse ? this.findMatch(inverse, searchConfig) : null;
 		if (inverseMatch) {
 			this.logMatch(cleanInput, inverseMatch, namespace);
-			return { id: inverseMatch.id, value: { max: -value } };
+			return { id: inverseMatch.id, value: { max: -minimum } };
 		}
 
 		this.logNoMatch(cleanInput, namespace, searchConfig.normalizedMap.size);
@@ -355,6 +353,12 @@ function invertStatText(normalized: string): string | null {
 	if (/\breduced\b/.test(normalized)) return normalized.replace(/\breduced\b/, 'increased');
 	if (/\bless\b/.test(normalized)) return normalized.replace(/\bless\b/, 'more');
 	return null;
+}
+
+/** Allows rolls up to 10% worse, so searches find similar items and not only better ones. */
+function lowerRoll(value: number): number {
+	const lowered = value - Math.abs(value) / 10;
+	return Number.isInteger(value) ? Math.ceil(lowered) : Number(lowered.toFixed(2));
 }
 
 function extractValue(statText: string): number {

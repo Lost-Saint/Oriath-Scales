@@ -26,14 +26,6 @@ export interface StatsResult {
 }
 
 /**
- * Cached stats data with timestamp
- */
-export interface CacheData {
-	data: StatsResult;
-	lastUpdated: string;
-}
-
-/**
  * Represents a selectable stat option (same as StatEntry)
  */
 export type StatOption = StatEntry;
