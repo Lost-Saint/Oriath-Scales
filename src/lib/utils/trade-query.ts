@@ -206,6 +206,7 @@ export function describeAutoSearch({ name, type, options }: ItemSearch): string 
 	const needed = getRequiredMatches(mostCount);
 	const parts = [name ?? type, ...required].filter((part) => part !== undefined);
 	if (most[0] && mostCount === 1) parts.push(most[0].label);
+	else if (mostCount === 2 && needed === 2) parts.push('both stats');
 	else if (mostCount > 1) {
 		parts.push(
 			needed === mostCount ? `all ${mostCount} stats` : `any ${needed} of ${mostCount} stats`

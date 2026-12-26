@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { flushSync, onMount } from 'svelte';
 	import { fetchStats } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
 	import { buildTradeQuery, createItemSearch } from '#lib/utils/trade-query.js';
@@ -14,6 +14,7 @@
 	} from '#lib/utils/saved-searches.js';
 	import SavedSearches from '#lib/components/SavedSearches.svelte';
 	import StatPicker from '#lib/components/StatPicker.svelte';
+	import Tip from '#lib/components/tip.svelte';
 	import { ITEM_CLASS_MAP } from '#lib/constants/item-class-map.js';
 
 	type Props = {
@@ -26,20 +27,49 @@
 	let error = $state<string | null>(null);
 	let loading = $state(false);
 	let statsStatus = $state<'loading' | 'ready' | 'failed'>('loading');
-	let blockedTradeUrl = $state<string | null>(null);
+	let blockedResults = $state.raw<{ url: string; searchKey: string } | null>(null);
+	let showItemText = $state(false);
+	let itemPanel = $state<HTMLElement>();
 	let itemDisplayHtml = $state('');
+	let itemInput = $state<HTMLDivElement>();
+	let pendingSearch: AbortController | undefined;
 	let settings = $state<SearchSettings>({ ...DEFAULT_SETTINGS });
 	let savedSearches = $state.raw<SavedSearch[]>([]);
 
+	const hasItem = $derived(itemText.trim() !== '');
 	const parsedItem = $derived(parseItemText(itemText));
 	const itemSearch = $derived(
-		statsStatus === 'ready' && itemText.trim()
+		statsStatus === 'ready' && hasItem
 			? createItemSearch(parsedItem, {
 					rollTolerance: settings.rollTolerance,
 					combineResistances: settings.combineResistances
 				})
 			: null
 	);
+
+	// Items without a name of their own repeat the base type
+	const itemNames = $derived(
+		[...new Set([parsedItem.name, parsedItem.baseType])].filter((name) => name !== undefined)
+	);
+	const contents = $derived(searchContents(itemText, settings));
+	const isSaved = $derived(
+		savedSearches.some((saved) => searchContents(saved.itemText, saved.settings) === contents)
+	);
+	const searchKey = $derived(`${league} ${contents}`);
+	// Results of an earlier search would show the wrong prices
+	const blockedTradeUrl = $derived(
+		blockedResults?.searchKey === searchKey ? blockedResults.url : null
+	);
+
+	// Changing the item, settings or league cancels a running search
+	$effect(() => {
+		void searchKey;
+		return () => pendingSearch?.abort();
+	});
+
+	function searchContents(itemText: string, settings: SearchSettings) {
+		return JSON.stringify([itemText, settings]);
+	}
 
 	async function loadStats() {
 		statsStatus = 'loading';
@@ -50,7 +80,7 @@
 			statsStatus = 'ready';
 		} catch (err) {
 			statsStatus = 'failed';
-			error = 'Failed to load item stats database';
+			error = "Couldn't load the item stats. Check your connection and try again.";
 			console.error('Failed to load stats:', err);
 		}
 	}
@@ -61,7 +91,7 @@
 	});
 
 	async function handleSearch() {
-		blockedTradeUrl = null;
+		blockedResults = null;
 
 		if (!itemSearch) {
 			error = 'Please paste an item first';
@@ -70,6 +100,7 @@
 
 		loading = true;
 		error = null;
+		const { signal } = (pendingSearch = new AbortController());
 
 		try {
 			if (parsedItem.itemClass && !ITEM_CLASS_MAP[parsedItem.itemClass]) {
@@ -89,7 +120,8 @@
 				headers: {
 					'Content-Type': 'application/json'
 				},
-				body: JSON.stringify({ query, league })
+				body: JSON.stringify({ query, league }),
+				signal
 			});
 
 			if (!response.ok) {
@@ -108,12 +140,13 @@
 				const tradeUrl = `https://www.pathofexile.com/trade2/search/${encodeURIComponent(league)}/${data.id}`;
 				const newWindow = window.open(tradeUrl, '_blank');
 				if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
-					blockedTradeUrl = tradeUrl;
+					blockedResults = { url: tradeUrl, searchKey };
 				}
 			} else {
 				throw new Error('No search ID returned');
 			}
 		} catch (err) {
+			if (signal.aborted) return;
 			error = err instanceof Error ? err.message : 'An error occurred';
 			console.error('Search error:', err);
 		} finally {
@@ -130,27 +163,15 @@
 				const safeLine = escapeHtml(line);
 
 				if (line.includes('--------')) {
-					return `<div class="separator">${safeLine}</div>`;
+					return `<div class="item-faint">${safeLine}</div>`;
 				}
-				if (line.startsWith('Item Class:')) {
-					return `<div class="item-class">${safeLine}</div>`;
-				}
-				if (line.startsWith('Item Level:')) {
-					return `<div class="item-level">${safeLine}</div>`;
-				}
-				if (line.startsWith('Rarity:')) {
-					return `<div class="rarity">${safeLine}</div>`;
-				}
-				if (line.match(/[0-9]+/)) {
-					return `<div class="stat">${safeLine}</div>`;
-				}
-				if (line.includes('Requires')) {
-					return `<div class="requirement">${safeLine}</div>`;
-				}
-				if (i <= 2 && line.trim() && !line.includes(':')) {
+				if (i > 0 && i <= 3 && !line.includes(':')) {
 					return `<div class="item-name">${safeLine}</div>`;
 				}
-				return `<div class="regular-text">${safeLine || '<br>'}</div>`;
+				if (line.startsWith('{') || /^[A-Z][A-Za-z ]+:/.test(line)) {
+					return `<div class="item-detail">${safeLine}</div>`;
+				}
+				return `<div>${safeLine || '<br>'}</div>`;
 			})
 			.join('');
 	}
@@ -173,7 +194,8 @@
 		itemText = text;
 		settings.ticked = [];
 		settings.minimums = {};
-		blockedTradeUrl = null;
+		blockedResults = null;
+		showItemText = false;
 		if (statsStatus !== 'failed') error = null;
 	}
 
@@ -185,16 +207,16 @@
 	}
 
 	function saveSearch() {
-		const { name, baseType, itemClass } = parsedItem;
 		const search: SavedSearch = {
 			id: `${Date.now()}`,
-			name: [...new Set([name, baseType])].filter(Boolean).join(', ') || itemClass || 'Item',
+			name: itemNames.join(', ') || parsedItem.itemClass || 'Item',
 			itemText,
 			settings: $state.snapshot(settings)
 		};
 		// Saving the same search twice only moves it to the top
-		const contents = ({ itemText, settings }: SavedSearch) => JSON.stringify([itemText, settings]);
-		const others = savedSearches.filter((saved) => contents(saved) !== contents(search));
+		const others = savedSearches.filter(
+			(saved) => searchContents(saved.itemText, saved.settings) !== contents
+		);
 		updateSavedSearches([search, ...others].slice(0, MAX_SAVED_SEARCHES));
 	}
 
@@ -202,429 +224,633 @@
 		setItemText(search.itemText);
 		itemDisplayHtml = formatItemText(search.itemText);
 		settings = structuredClone(search.settings);
+		itemPanel?.focus({ preventScroll: true });
+		itemPanel?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function clearItem() {
+		setItemText('');
+		itemDisplayHtml = '';
+		// The box may still be hidden, and hidden elements can't take focus
+		flushSync();
+		itemInput?.focus();
+	}
+
+	function toggleItemText() {
+		showItemText = !showItemText;
+		flushSync();
+		if (showItemText) itemInput?.focus();
+	}
+
+	async function retryStats() {
+		await loadStats();
+		if (!hasItem) itemInput?.focus();
 	}
 
 	function handlePaste(e: ClipboardEvent) {
 		e.preventDefault();
 		const text = e.clipboardData?.getData('text') || '';
+		if (!text.trim()) return clearItem();
 		setItemText(text);
 		itemDisplayHtml = formatItemText(text);
+		flushSync();
+		// Phones hide the text now, so the panel takes over focus and the next paste
+		if (!itemInput?.offsetHeight) itemPanel?.focus({ preventScroll: true });
 	}
 
 	function handleInput(e: Event) {
 		const target = e.target;
 		if (target instanceof HTMLDivElement) {
-			setItemText(target.innerText || '');
+			// Browsers leave a <br> behind when the text is deleted by hand, which hides the placeholder
+			if (!target.innerText.trim()) return clearItem();
+			setItemText(target.innerText);
+			showItemText = true;
 		}
 	}
 </script>
 
-<div class="item-checker">
-	<div class="item-input-container">
+<div class={['item-checker', { blank: !hasItem }]}>
+	<section
+		class={['item', 'panel', { collapsed: itemNames.length > 0 && !showItemText }]}
+		aria-labelledby="item-title"
+		data-rarity={parsedItem.rarity}
+		tabindex="-1"
+		bind:this={itemPanel}
+		onpaste={handlePaste}
+	>
+		<div class="item-header">
+			<h2 id="item-title">Item</h2>
+			{#if itemNames.length > 0}
+				<p class="item-summary">
+					{#each itemNames as name (name)}<span>{name}</span>{/each}
+				</p>
+				<button class="show-text quiet-button" type="button" onclick={toggleItemText}>
+					{showItemText ? 'Hide text' : 'Edit text'}
+				</button>
+			{/if}
+			{#if hasItem}
+				<button class="quiet-button" type="button" onclick={clearItem}>Clear</button>
+			{/if}
+		</div>
 		<div
 			class="item-input"
 			contenteditable
 			role="textbox"
 			tabindex="0"
+			bind:this={itemInput}
 			bind:innerHTML={itemDisplayHtml}
-			onpaste={handlePaste}
 			oninput={handleInput}
 			aria-label="Path of Exile item data"
 			aria-multiline="true"
-			data-placeholder="Paste copied item data here"
+			data-placeholder="Paste your item here"
 			spellcheck="false"
 		></div>
-	</div>
+	</section>
 
-	{#if error}
-		<div class="error-message" role="alert">
-			{error}
-		</div>
-	{/if}
+	<div class="search">
+		{#if hasItem || statsStatus === 'failed' || error}
+			<div class="search-panel panel">
+				{#if itemSearch && itemSearch.skippedStats.length > 0}
+					<div class="notice" role="status">
+						<h3>
+							<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+								<path
+									d="M9 2.25 16.5 15.5h-15L9 2.25ZM9 7v4M9 13.1v.1"
+									stroke="currentColor"
+									stroke-width="1.5"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								/>
+							</svg>
+							Stats we couldn't search for
+						</h3>
+						<ul>
+							{#each itemSearch.skippedStats as stat, i (i)}
+								<li>{stat}</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
 
-	{#if blockedTradeUrl}
-		<div class="notice" role="status">
-			Your browser blocked the popup.
-			<a href={blockedTradeUrl} target="_blank" rel="noopener noreferrer external">
-				Open the results on PoE Trade
-			</a>
-		</div>
-	{/if}
-
-	{#if itemSearch && itemSearch.options.length > 0}
-		<StatPicker
-			search={itemSearch}
-			bind:ticked={settings.ticked}
-			bind:minimums={settings.minimums}
-		/>
-	{/if}
-
-	{#if itemSearch && itemSearch.skippedStats.length > 0}
-		<div class="notice" role="status">
-			<p>These lines couldn't be matched, so they aren't part of the search:</p>
-			<ul>
-				{#each itemSearch.skippedStats as stat, i (i)}
-					<li>{stat}</li>
-				{/each}
-			</ul>
-		</div>
-	{/if}
-
-	<div class="settings">
-		<label class="setting">
-			<span>Sellers</span>
-			<select bind:value={settings.seller}>
-				<option value="available">Instant buyout and in person</option>
-				<option value="securable">Instant buyout only</option>
-				<option value="online">In person only</option>
-			</select>
-		</label>
-		<label class="setting">
-			<span>Rolls</span>
-			<select bind:value={settings.rollTolerance} onchange={() => (settings.minimums = {})}>
-				{#each ROLL_TOLERANCES as { percent, label } (percent)}
-					<option value={percent}>{label}</option>
-				{/each}
-			</select>
-		</label>
-	</div>
-
-	{@render toggle('Combine elemental resistances', 'combineResistances')}
-	{@render toggle('Include item level in search', 'includeItemLevel')}
-
-	<button
-		class="search-button"
-		onclick={statsStatus === 'failed' ? loadStats : handleSearch}
-		disabled={loading || statsStatus === 'loading'}
-	>
-		{#if loading}
-			<div class="loading-indicator">
-				<svg class="spinner" viewBox="0 0 24 24" aria-hidden="true">
-					<circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none" />
-					<path
-						fill="currentColor"
-						d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+				{#if itemSearch && itemSearch.options.length > 0}
+					<StatPicker
+						search={itemSearch}
+						bind:ticked={settings.ticked}
+						bind:minimums={settings.minimums}
 					/>
-				</svg>
-				Searching...
-			</div>
-		{:else if statsStatus === 'loading'}
-			Loading item stats…
-		{:else if statsStatus === 'failed'}
-			Retry loading item stats
-		{:else}
-			Search on PoE Trade
-		{/if}
-	</button>
+				{/if}
 
-	{#if itemSearch}
-		<button class="save-button" type="button" onclick={saveSearch}>Save this search</button>
-	{/if}
+				{#if hasItem}
+					<div class="settings" id="search-settings" tabindex="-1">
+						<label class="setting">
+							<span>Sellers</span>
+							<select bind:value={settings.seller}>
+								<option value="available">Instant buyout and in person</option>
+								<option value="securable">Instant buyout only</option>
+								<option value="online">In person only</option>
+							</select>
+						</label>
+						<label class="setting">
+							<span>Rolls</span>
+							<select bind:value={settings.rollTolerance} onchange={() => (settings.minimums = {})}>
+								{#each ROLL_TOLERANCES as { percent, label } (percent)}
+									<option value={percent}>{label}</option>
+								{/each}
+							</select>
+						</label>
+					</div>
+					<div class="toggles">
+						{#if parsedItem.rarity !== 'Unique'}
+							{@render toggle('Combine elemental resistances', 'combineResistances')}
+						{/if}
+						{@render toggle('Include item level', 'includeItemLevel')}
+					</div>
+				{/if}
+
+				<div class={['footer', { failed: statsStatus === 'failed' }]}>
+					{#if hasItem || statsStatus === 'failed'}
+						<div class="actions">
+							{#if blockedTradeUrl}
+								<a
+									class="search-button"
+									href={blockedTradeUrl}
+									target="_blank"
+									rel="noopener noreferrer external"
+									onclick={() => (blockedResults = null)}
+								>
+									Open results
+								</a>
+							{:else}
+								<button
+									class="search-button"
+									type="button"
+									onclick={statsStatus === 'failed' ? retryStats : handleSearch}
+									disabled={loading || statsStatus === 'loading'}
+								>
+									{#if loading}
+										<span class="spinner" aria-hidden="true"></span>
+										Searching…
+									{:else if statsStatus === 'loading'}
+										Loading item stats…
+									{:else if statsStatus === 'failed'}
+										Retry loading item stats
+									{:else}
+										Search on PoE Trade
+									{/if}
+								</button>
+							{/if}
+							{#if itemSearch}
+								<button class="save-button" type="button" onclick={saveSearch}>
+									<span aria-live="polite">{isSaved ? 'Saved' : 'Save'}</span>
+								</button>
+							{/if}
+						</div>
+					{/if}
+
+					{#if error}
+						<div class="error-message" role="alert">
+							{error}
+						</div>
+					{/if}
+
+					{#if blockedTradeUrl}
+						<div class="notice" role="status">
+							Your browser blocked the popup. Use the button above to see the results.
+						</div>
+					{/if}
+				</div>
+			</div>
+		{/if}
+
+		{#if !hasItem}
+			<Tip />
+		{/if}
+	</div>
 
 	{#if savedSearches.length > 0}
-		<SavedSearches
-			searches={savedSearches}
-			onOpen={openSavedSearch}
-			onDelete={({ id }) => updateSavedSearches(savedSearches.filter((search) => search.id !== id))}
-		/>
+		<div class="saved">
+			<SavedSearches
+				searches={savedSearches}
+				onOpen={openSavedSearch}
+				onDelete={({ id }) =>
+					updateSavedSearches(savedSearches.filter((search) => search.id !== id))}
+			/>
+		</div>
 	{/if}
 </div>
 
 {#snippet toggle(label: string, setting: 'combineResistances' | 'includeItemLevel')}
-	<div class="option-container">
-		<span id={`${setting}-label`} class="option-label">{label}</span>
+	<label class="toggle">
 		<button
 			role="switch"
 			type="button"
-			id={setting}
 			aria-checked={settings[setting]}
-			aria-labelledby={`${setting}-label`}
-			class={['toggle-switch', { active: settings[setting] }]}
+			aria-label={label}
 			onclick={() => (settings[setting] = !settings[setting])}
-		>
-			<span class="toggle-knob"></span>
-		</button>
-	</div>
+		></button>
+		{label}
+	</label>
 {/snippet}
 
 <style>
 	.item-checker {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.25rem;
+	}
+
+	.item {
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
-		border-radius: 0.75rem;
-		width: 100%;
-		font-family: var(--font-secondary);
-		color: var(--text-primary);
+		padding: 0;
 	}
 
-	.item-input-container {
-		position: relative;
-		isolation: isolate;
+	.item-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		min-height: 4rem;
+		padding: 0.5rem 0.5rem 0.5rem 1.25rem;
 	}
 
-	.item-input-container::before {
-		content: '';
-		position: absolute;
-		inset: -4px;
-		background: var(--primary-gradient);
-		border-radius: 0.75rem;
-		opacity: 0.15;
-		z-index: -1;
-		transition: opacity var(--transition-standard);
+	.item-summary {
+		flex: 1;
+		margin: 0;
+		line-height: 1.35;
+		overflow-wrap: anywhere;
 	}
 
-	.item-input-container:hover::before {
-		opacity: 0.25;
-		transition-duration: 800ms;
+	.item-summary span {
+		display: block;
+	}
+
+	.item-header button {
+		flex-shrink: 0;
 	}
 
 	.item-input {
-		position: relative;
-		width: 100%;
-		height: 16rem;
-		padding: 1rem;
+		max-height: 24rem;
+		margin: 0 1.25rem 1.25rem;
+		padding: 0.875rem 1rem;
+		border: 1px solid var(--ui-control-border);
+		border-radius: var(--radius);
 		background-color: var(--primary-bg);
-		border: 1px solid var(--ui-border);
-		border-radius: 0.75rem;
-		color: var(--text-primary);
 		font-family: var(--font-mono);
-		font-size: var(--font-size-sm);
-		line-height: var(--line-height-base);
+		font-size: var(--fs-sm);
+		line-height: 1.6;
 		overflow: auto;
+		overflow-wrap: anywhere;
 		white-space: pre-wrap;
-		transition:
-			border-color var(--transition-standard),
-			box-shadow var(--transition-standard);
+		cursor: text;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ui-control-border) transparent;
+	}
+
+	.item-input:empty {
+		min-height: 11rem;
+		border-style: dashed;
+	}
+
+	.item:focus-visible,
+	.item-input:focus {
+		border-color: var(--primary-accent);
+		outline: none;
 	}
 
 	.item-input:empty::before {
 		content: attr(data-placeholder);
+		font-family: var(--font-secondary);
+		font-size: var(--fs-base);
 		color: var(--text-secondary);
 		pointer-events: none;
 	}
 
-	.item-input:focus {
-		outline: none;
-		border-color: rgba(209, 123, 70, 0.5);
-		box-shadow: 0 0 0 1px rgba(209, 123, 70, 0.3);
+	.item-input :global(.item-detail) {
+		color: var(--text-secondary);
 	}
 
-	.error-message {
-		text-align: center;
-		padding: 0.75rem;
-		background-color: var(--ui-error-bg);
-		border: 1px solid var(--ui-error-border);
-		border-radius: 0.5rem;
-		color: var(--ui-error-text);
-		font-size: var(--font-size-sm);
+	.item-input :global(.item-faint) {
+		color: var(--text-secondary);
+		opacity: 0.4;
+	}
+
+	.item-summary,
+	.item-input :global(.item-name) {
+		color: var(--item-name, var(--rarity-normal));
+		font-weight: var(--fw-semibold);
+	}
+
+	.item[data-rarity='Magic'] {
+		--item-name: var(--rarity-magic);
+	}
+
+	.item[data-rarity='Rare'] {
+		--item-name: var(--rarity-rare);
+	}
+
+	.item[data-rarity='Unique'] {
+		--item-name: var(--rarity-unique);
+	}
+
+	.search {
+		display: grid;
+		gap: 1.25rem;
+	}
+
+	.search-panel {
+		display: grid;
+		/* Unlike hidden, clip lets the footer stick to the screen */
+		overflow: clip;
+		gap: 1.25rem;
 	}
 
 	.settings {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-		gap: 0.75rem;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem 1.25rem;
+		scroll-margin-top: 1.25rem;
 	}
 
 	.setting {
+		flex: 1 1 12rem;
 		display: grid;
-		gap: 0.25rem;
+		gap: 0.375rem;
 		color: var(--text-secondary);
-		font-size: var(--font-size-sm);
+		font-size: var(--fs-sm);
 	}
 
-	.setting select {
-		width: 100%;
+	/* Room for its longest option */
+	.setting:first-child {
+		flex-basis: 17rem;
+	}
+
+	.toggles {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 2rem;
+		margin-block: -0.5rem;
+	}
+
+	.toggle {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
 		min-height: 2.75rem;
-		padding: 0.5rem 0.75rem;
-		border: 1px solid var(--ui-border);
-		border-radius: 0.5rem;
-		background-color: var(--ui-element-bg);
-		color: var(--text-primary);
-		font: 1rem var(--font-secondary);
+		color: var(--text-secondary);
+		font-size: var(--fs-sm);
 		cursor: pointer;
 	}
 
-	.setting select:focus-visible,
-	.save-button:focus-visible {
-		outline: 2px solid var(--primary-accent);
-		outline-offset: 2px;
-	}
-
-	.save-button {
-		min-height: 2.75rem;
-		border: 1px solid var(--ui-border);
-		border-radius: 0.5rem;
-		background: none;
-		color: var(--text-primary);
-		font: inherit;
-		font-size: var(--font-size-sm);
+	.toggle button {
+		flex-shrink: 0;
+		width: 2.5rem;
+		height: 1.5rem;
+		padding: 0.125rem;
+		border: 1px solid transparent;
+		border-radius: 1rem;
+		background-color: var(--ui-control-border);
 		cursor: pointer;
 	}
 
-	.save-button:hover {
-		background-color: var(--ui-hover-bg);
+	.toggle button::before {
+		content: '';
+		display: block;
+		width: 1.125rem;
+		height: 1.125rem;
+		border-radius: 50%;
+		background-color: var(--text-primary);
+		transition: transform var(--transition-standard);
+	}
+
+	.toggle button[aria-checked='true'] {
+		background-color: var(--primary-accent);
+	}
+
+	.toggle button[aria-checked='true']::before {
+		background-color: var(--on-accent);
+		transform: translateX(1rem);
+	}
+
+	/* High contrast modes drop the knob's color */
+	@media (forced-colors: active) {
+		.toggle button[aria-checked]::before {
+			background-color: ButtonText;
+		}
+	}
+
+	.notice,
+	.error-message {
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--ui-control-border);
+		border-radius: var(--radius);
+		color: var(--text-secondary);
+		font-size: var(--fs-sm);
 	}
 
 	.notice {
-		padding: 0.75rem;
-		background-color: var(--ui-element-bg);
-		border: 1px solid var(--ui-border);
-		border-radius: 0.5rem;
-		color: var(--text-secondary);
-		font-family: var(--font-secondary);
-		font-size: var(--font-size-sm);
+		border-color: transparent;
+		background-color: var(--ui-hover-bg);
 	}
 
-	.notice a {
-		color: var(--text-accent);
+	.notice h3 {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 0.375rem;
+		font-family: inherit;
+		font-size: var(--fs-base);
+		line-height: 1.5;
+	}
+
+	.notice svg {
+		color: var(--primary-accent);
+	}
+
+	a.search-button {
+		color: var(--on-accent);
+		text-decoration: none;
+	}
+
+	.footer {
+		position: sticky;
+		bottom: 0;
+		display: grid;
+		gap: 0.75rem;
+		margin: 0 -1.25rem -1.25rem;
+		padding: 1rem 1.25rem 1.25rem;
+		border-top: 1px solid var(--ui-control-border);
+		background-color: var(--ui-element-bg);
+	}
+
+	/* The pinned footer must not cover a field that gets keyboard focus */
+	.search-panel :is(select, button),
+	.search-panel :global(input) {
+		scroll-margin-bottom: 14rem;
+	}
+
+	.failed .actions {
+		order: 1;
+	}
+
+	.footer:first-child {
+		padding-top: 0;
+		border-top: 0;
+	}
+
+	.footer > .notice,
+	.footer > .error-message {
+		transition:
+			opacity 200ms var(--ease-out),
+			transform 200ms var(--ease-out);
+
+		@starting-style {
+			opacity: 0;
+			transform: translateY(-4px);
+		}
 	}
 
 	.notice ul {
-		margin: 0.5rem 0 0;
-		padding-left: 1.25rem;
+		margin: 0.375rem 0 0;
+		padding: 0;
+		color: var(--text-primary);
+		list-style: none;
 	}
 
-	.option-container {
+	.error-message {
+		background-color: var(--ui-error-bg);
+		border-color: var(--ui-error-border);
+		color: var(--ui-error-text);
+	}
+
+	.actions {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
 		gap: 0.75rem;
-		color: var(--text-secondary);
-		padding: 0.25rem 0;
 	}
 
-	.option-label {
-		font-size: var(--font-size-sm);
-		font-family: var(--font-secondary);
-		user-select: none;
-	}
-
-	.toggle-switch {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		height: 1.5rem;
-		width: 2.75rem;
-		border-radius: 9999px;
-		background-color: var(--ui-toggle-bg);
-		transition: background-color var(--transition-standard);
-		border: 1px solid var(--ui-border);
-	}
-
-	.toggle-switch:focus-visible {
-		outline: 2px solid var(--primary-accent);
-		outline-offset: 2px;
-	}
-
-	.toggle-switch.active {
-		background: var(--primary-gradient);
-		border-color: transparent;
-	}
-
-	.toggle-knob {
-		position: absolute;
-		left: 0.25rem;
-		display: inline-block;
-		height: 0.9rem;
-		width: 0.9rem;
-		border-radius: 50%;
-		background-color: white;
-		transform: translateX(0);
-		transition: transform var(--transition-standard);
-		box-shadow: var(--shadow-sm);
-	}
-
-	.toggle-switch.active .toggle-knob {
-		transform: translateX(1.25rem);
+	.search-button,
+	.save-button {
+		min-height: 3rem;
+		padding: 0.5rem 1rem;
+		border: 1px solid transparent;
+		border-radius: var(--radius);
+		cursor: pointer;
 	}
 
 	.search-button {
-		position: relative;
-		width: 100%;
-		padding: 0.9rem 1.5rem;
-		border: none;
-		border-radius: 0.75rem;
-		background: var(--primary-gradient);
-		color: white;
-		font-family: var(--font-primary);
-		font-size: var(--fs-base);
-		font-weight: var(--fw-medium);
-		letter-spacing: var(--ls-wide);
-		cursor: pointer;
-		transition:
-			filter var(--transition-standard),
-			box-shadow var(--transition-standard);
-		box-shadow: var(--shadow-md);
-		overflow: hidden;
-		isolation: isolate;
-	}
-
-	.search-button::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: radial-gradient(
-			circle at 30% 107%,
-			rgba(255, 255, 255, 0.2) 0%,
-			rgba(255, 255, 255, 0) 80%
-		);
-		opacity: 0.6;
-		z-index: -1;
-	}
-
-	.search-button:hover {
-		filter: brightness(1.1);
-		box-shadow: var(--shadow-lg), var(--glow-accent);
-	}
-
-	.search-button:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-		box-shadow: var(--shadow-md);
-	}
-
-	.loading-indicator {
+		flex: 1;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		gap: 0.5rem;
+		background-color: var(--primary-accent);
+		color: var(--on-accent);
+		font-weight: var(--fw-semibold);
+	}
+
+	.search-button:active {
+		transform: scale(0.98);
+	}
+
+	.search-button:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
+	.save-button {
+		min-width: 5.25rem;
+		border-color: var(--ui-control-border);
+		background: none;
+		color: var(--text-primary);
+	}
+
+	@media (hover: hover) {
+		.search-button:hover {
+			background-color: var(--primary-hover);
+		}
+
+		.save-button:hover {
+			background-color: var(--ui-hover-bg);
+		}
 	}
 
 	.spinner {
-		animation: spin 1.2s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
-		height: 1.25rem;
-		width: 1.25rem;
+		width: 1rem;
+		height: 1rem;
+		border: 2px solid currentColor;
+		border-right-color: transparent;
+		border-radius: 50%;
+		animation: spin 0.8s linear infinite;
 	}
 
 	@keyframes spin {
-		from {
-			transform: rotate(0deg);
-		}
 		to {
 			transform: rotate(360deg);
 		}
 	}
 
-	/* Using modern CSS layout features */
-	@supports (display: grid) {
-		.item-checker {
-			display: grid;
-			grid-gap: 1rem;
+	@media (max-width: 859px) {
+		.item-header:has(.item-summary) h2 {
+			display: none;
+		}
+
+		/* iOS zooms the page when focusing text below 16px */
+		.item-input {
+			font-size: 1rem;
+		}
+
+		.collapsed .item-input {
+			display: none;
+		}
+
+		/* A strip along the top of the panel leaves more room for the stats */
+		.notice:first-child {
+			margin: -1.25rem -1.25rem -0.25rem;
+			padding: 0.5rem 1.25rem;
+			border: 0;
+			border-radius: 0;
+		}
+
+		.notice:first-child :is(h3, ul) {
+			margin: 0;
+			font-size: var(--fs-sm);
+		}
+
+		.blank:not(:has(.search-panel)) .item {
+			order: -2;
+		}
+
+		.blank:not(:has(.search-panel)) .saved {
+			order: -1;
 		}
 	}
 
-	/* Using container queries where supported */
-	@supports (container-type: inline-size) {
-		.item-checker {
-			container-type: inline-size;
-			container-name: checker;
+	@media (min-width: 860px) {
+		.item-summary,
+		.show-text {
+			display: none;
 		}
 
-		@container checker (min-width: 480px) {
-			.option-container {
-				justify-content: space-between;
-			}
+		.item-checker {
+			grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+			grid-template-rows: 1fr auto;
+			row-gap: 0;
+		}
+
+		.search {
+			grid-column: 2;
+			grid-row: 1 / span 2;
+			align-self: start;
+		}
+
+		.saved {
+			margin-top: 1.25rem;
+		}
+
+		/* The item scrolls inside whatever height the search panel gives it */
+		.item-input {
+			flex: 1 1 0;
+			min-height: 16rem;
+			max-height: none;
 		}
 	}
 </style>
