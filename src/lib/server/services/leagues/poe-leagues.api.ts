@@ -1,4 +1,5 @@
 import { PUBLIC_EXILE_CONTACT_EMAIL } from '$app/env/private';
+import { HttpError } from '#lib/server/services/http-error.js';
 import { createRefreshingCache } from '#lib/server/services/refreshing-cache.js';
 import { FALLBACK_LEAGUES, parseLeagues } from '#lib/utils/leagues.js';
 
@@ -13,9 +14,7 @@ async function fetchLeagues(): Promise<string[]> {
 		},
 		signal: AbortSignal.timeout(TIMEOUT_MS)
 	});
-	if (!response.ok) {
-		throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-	}
+	if (!response.ok) throw new HttpError(response);
 	return parseLeagues(await response.json());
 }
 

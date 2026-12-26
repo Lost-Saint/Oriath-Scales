@@ -35,14 +35,14 @@ export const ROLL_TOLERANCES = [
 export const MAX_SAVED_SEARCHES = 30;
 const STORAGE_KEY = 'saved-searches';
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isSeller = (value: unknown): value is Seller =>
 	value === 'available' || value === 'securable' || value === 'online';
 
 /** Reads stored settings, using the default for anything missing or invalid. */
-function parseSettings(value: unknown): SearchSettings {
+export function parseSettings(value: unknown): SearchSettings {
 	const stored = isObject(value) ? value : {};
 	const minimums = isObject(stored.minimums) ? Object.entries(stored.minimums) : [];
 	const flag = (key: 'combineResistances' | 'includeItemLevel') => {

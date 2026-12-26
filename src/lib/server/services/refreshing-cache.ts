@@ -1,3 +1,4 @@
+import { HttpError } from '#lib/server/services/http-error.js';
 import { attempt } from '#lib/utils/attempt.js';
 
 type Options<T> = {
@@ -6,7 +7,10 @@ type Options<T> = {
 	fallback: T;
 	load: () => Promise<T>;
 	ttlMs: number;
-	/** How long to wait after a failed load, so an outage doesn't slow every request. */
+	/**
+	 * How long to wait after a failed load, so an outage doesn't slow every request. A longer
+	 * `Retry-After` wins.
+	 */
 	retryMs?: number;
 };
 
@@ -29,7 +33,8 @@ export function createRefreshingCache<T>({
 		const [error, fresh] = await attempt(load());
 		if (error) {
 			console.error(`Failed to refresh ${name}:`, error);
-			refreshAt = Date.now() + retryMs;
+			const requiredMs = error instanceof HttpError ? error.retryAfterMs : 0;
+			refreshAt = Date.now() + Math.max(retryMs, requiredMs);
 			return;
 		}
 		value = fresh;

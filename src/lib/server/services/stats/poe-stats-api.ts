@@ -1,5 +1,6 @@
 import type { StatsResult } from '#lib/types/stats.types.js';
 import { PUBLIC_EXILE_CONTACT_EMAIL } from '$app/env/private';
+import { HttpError } from '#lib/server/services/http-error.js';
 import { attempt } from '#lib/utils/attempt.js';
 
 export async function fetchPoEStats(): Promise<StatsResult> {
@@ -16,9 +17,7 @@ export async function fetchPoEStats(): Promise<StatsResult> {
 		throw new Error(`Failed to fetch PoE stats: Connection error: ${fetchError.message}`);
 	}
 
-	if (!response.ok) {
-		throw new Error(`Failed to fetch PoE stats: HTTP ${response.status}: ${response.statusText}`);
-	}
+	if (!response.ok) throw new HttpError(response);
 
 	const [jsonError, statsData] = await attempt(response.json());
 	if (jsonError) {

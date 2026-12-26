@@ -6,7 +6,8 @@
 	let selectedLeague = $derived(data.defaultLeague);
 
 	function handleLeagueChange(league: string) {
-		selectedLeague = league;
+		// A shared link can name a league that has ended
+		if (data.leagues.includes(league)) selectedLeague = league;
 	}
 </script>
 
@@ -18,7 +19,7 @@
 	<LeagueSelector leagues={data.leagues} {selectedLeague} onLeagueChange={handleLeagueChange} />
 </div>
 
-<ItemChecker league={selectedLeague} />
+<ItemChecker league={selectedLeague} onLeagueChange={handleLeagueChange} />
 
 <style>
 	.intro {

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { flushSync, onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { fetchStats } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
 	import { buildTradeQuery, createItemSearch } from '#lib/utils/trade-query.js';
@@ -13,6 +15,7 @@
 		type SavedSearch,
 		type SearchSettings
 	} from '#lib/utils/saved-searches.js';
+	import { createShareHash, isShareHash, readShareHash } from '#lib/utils/share-link.js';
 	import SavedSearches from '#lib/components/SavedSearches.svelte';
 	import StatPicker from '#lib/components/StatPicker.svelte';
 	import Tip from '#lib/components/tip.svelte';
@@ -20,14 +23,18 @@
 
 	type Props = {
 		league: string;
+		onLeagueChange: (league: string) => void;
 	};
 
-	let { league }: Props = $props();
+	let { league, onLeagueChange }: Props = $props();
 
 	let itemText = $state('');
 	let error = $state<string | null>(null);
 	let statsStatus = $state<'loading' | 'ready' | 'failed'>('loading');
 	let tradeUrl = $state<string | null>(null);
+	let shareHash = $state<string | null>(null);
+	let linkCopied = $state(false);
+	let openedHash = '';
 	let showItemText = $state(false);
 	let itemPanel = $state<HTMLElement>();
 	let itemDisplayHtml = $state('');
@@ -68,19 +75,35 @@
 		savedSearches.some((saved) => searchContents(saved.itemText, saved.settings) === contents)
 	);
 
-	// Browsers can only compress asynchronously
 	$effect(() => {
 		if (!tradeQuery || searchProblem) return;
+		return keepCurrent(createTradeUrl(league, tradeQuery), (url) => (tradeUrl = url));
+	});
+
+	// Ready before the click, because Safari only allows copying right after one
+	$effect(() => {
+		if (!hasItem) return;
+		const search = { league, itemText, settings: $state.snapshot(settings) };
+		return keepCurrent(createShareHash(search), (hash) => (shareHash = hash));
+	});
+
+	$effect(() => {
+		if (!linkCopied) return;
+		const timer = setTimeout(() => (linkCopied = false), 2000);
+		return () => clearTimeout(timer);
+	});
+
+	/** Browsers only compress asynchronously, and a link to an earlier search would be wrong. */
+	function keepCurrent(link: Promise<string>, set: (link: string | null) => void) {
 		let isCurrent = true;
-		void createTradeUrl(league, tradeQuery).then((url) => {
-			if (isCurrent) tradeUrl = url;
+		void link.then((value) => {
+			if (isCurrent) set(value);
 		});
 		return () => {
 			isCurrent = false;
-			// The address of an earlier search would show the wrong prices
-			tradeUrl = null;
+			set(null);
 		};
-	});
+	}
 
 	function searchContents(itemText: string, settings: SearchSettings) {
 		return JSON.stringify([itemText, settings]);
@@ -103,6 +126,7 @@
 	onMount(() => {
 		void loadStats();
 		savedSearches = loadSavedSearches();
+		void openSharedSearch();
 	});
 
 	function formatItemText(text: string): string {
@@ -147,6 +171,11 @@
 		settings.minimums = {};
 		showItemText = false;
 		if (statsStatus !== 'failed') error = null;
+		// The address would keep pointing at the item that was shared
+		if (openedHash && openedHash === location.hash) {
+			void goto(resolve('/'), { shallow: true, replace: true });
+		}
+		openedHash = '';
 	}
 
 	function updateSavedSearches(searches: SavedSearch[]) {
@@ -170,12 +199,36 @@
 		updateSavedSearches([search, ...others].slice(0, MAX_SAVED_SEARCHES));
 	}
 
-	function openSavedSearch(search: SavedSearch) {
+	function openSearch(search: Pick<SavedSearch, 'itemText' | 'settings'>) {
 		setItemText(search.itemText);
 		itemDisplayHtml = formatItemText(search.itemText);
 		settings = structuredClone(search.settings);
 		itemPanel?.focus({ preventScroll: true });
 		itemPanel?.scrollIntoView({ block: 'nearest' });
+	}
+
+	async function openSharedSearch() {
+		const { hash } = location;
+		// Going back from a link on this page must not undo the user's changes
+		if (!isShareHash(hash) || hash === openedHash) return;
+		const shared = await readShareHash(hash);
+		if (!shared) {
+			error = "This link is incomplete, so we couldn't open the item. Ask for a new one.";
+			return;
+		}
+		openSearch(shared);
+		onLeagueChange(shared.league);
+		openedHash = hash;
+	}
+
+	async function copyShareLink() {
+		if (!shareHash) return;
+		try {
+			await navigator.clipboard.writeText(location.origin + resolve('/') + shareHash);
+			linkCopied = true;
+		} catch {
+			error = "Your browser didn't let us copy the link";
+		}
 	}
 
 	function clearItem() {
@@ -218,6 +271,8 @@
 		}
 	}
 </script>
+
+<svelte:window onhashchange={openSharedSearch} />
 
 <div class={['item-checker', { blank: !hasItem }]}>
 	<section
@@ -346,8 +401,11 @@
 								</button>
 							{/if}
 							{#if itemSearch}
-								<button class="save-button" type="button" onclick={saveSearch}>
+								<button class="side-button" type="button" onclick={saveSearch}>
 									<span aria-live="polite">{isSaved ? 'Saved' : 'Save'}</span>
+								</button>
+								<button class="side-button" type="button" onclick={copyShareLink}>
+									<span aria-live="polite">{linkCopied ? 'Copied' : 'Share'}</span>
 								</button>
 							{/if}
 						</div>
@@ -375,7 +433,7 @@
 		<div class="saved">
 			<SavedSearches
 				searches={savedSearches}
-				onOpen={openSavedSearch}
+				onOpen={openSearch}
 				onDelete={({ id }) =>
 					updateSavedSearches(savedSearches.filter((search) => search.id !== id))}
 			/>
@@ -407,6 +465,7 @@
 		display: flex;
 		flex-direction: column;
 		padding: 0;
+		scroll-margin-block: 1rem;
 	}
 
 	.item-header {
@@ -675,7 +734,7 @@
 	}
 
 	.search-button,
-	.save-button {
+	.side-button {
 		min-height: 3rem;
 		padding: 0.5rem 1rem;
 		border: 1px solid transparent;
@@ -703,7 +762,7 @@
 		cursor: not-allowed;
 	}
 
-	.save-button {
+	.side-button {
 		min-width: 5.25rem;
 		border-color: var(--ui-control-border);
 		background: none;
@@ -715,8 +774,22 @@
 			background-color: var(--primary-hover);
 		}
 
-		.save-button:hover {
+		.side-button:hover {
 			background-color: var(--ui-hover-bg);
+		}
+	}
+
+	@media (max-width: 480px) {
+		.actions {
+			flex-wrap: wrap;
+		}
+
+		.search-button {
+			flex-basis: 100%;
+		}
+
+		.side-button {
+			flex: 1;
 		}
 	}
 

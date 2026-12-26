@@ -16,6 +16,7 @@
 * Instant Item Parsing: Simply copy and paste your item directly from Path of Exile 2
 * Smart Stat Matching: Matches item statistics to the official trade stats, and tells you about any it can't
 * Official Trade Integration: Opens your search on the official Path of Exile trade site, with up-to-date prices
+* Share Links: Send someone a link that opens your item with the stats you picked
 * League Support: Compatible with current Path of Exile 2 leagues
 * Clean Interface: Intuitive design optimized for quick price checking
 * No Registration Required: Start checking prices immediately
