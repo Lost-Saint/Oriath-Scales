@@ -1,0 +1,7 @@
+Item Class: Staves
+Rarity: Normal
+Ashen Staff
+--------
+Item Level: 1
+--------
+Grants Skill: Level 1 Firebolt
