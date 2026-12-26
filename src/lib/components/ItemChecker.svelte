@@ -3,6 +3,7 @@
 	import { fetchStats } from '#lib/utils/stat-utils.js';
 	import { parseItemText } from '#lib/utils/item-parser.js';
 	import { buildTradeQuery, createItemSearch } from '#lib/utils/trade-query.js';
+	import { createTradeUrl } from '#lib/utils/trade-url.js';
 	import {
 		DEFAULT_SETTINGS,
 		loadSavedSearches,
@@ -25,14 +26,12 @@
 
 	let itemText = $state('');
 	let error = $state<string | null>(null);
-	let loading = $state(false);
 	let statsStatus = $state<'loading' | 'ready' | 'failed'>('loading');
-	let blockedResults = $state.raw<{ url: string; searchKey: string } | null>(null);
+	let tradeUrl = $state<string | null>(null);
 	let showItemText = $state(false);
 	let itemPanel = $state<HTMLElement>();
 	let itemDisplayHtml = $state('');
 	let itemInput = $state<HTMLDivElement>();
-	let pendingSearch: AbortController | undefined;
 	let settings = $state<SearchSettings>({ ...DEFAULT_SETTINGS });
 	let savedSearches = $state.raw<SavedSearch[]>([]);
 
@@ -47,6 +46,19 @@
 			: null
 	);
 
+	const tradeQuery = $derived(itemSearch && buildTradeQuery(parsedItem, itemSearch, settings));
+	const searchProblem = $derived.by(() => {
+		const { itemClass } = parsedItem;
+		if (!itemSearch) return null;
+		if (itemClass && !ITEM_CLASS_MAP[itemClass]) {
+			return `Item type "${itemClass}" is not supported yet`;
+		}
+		if (tradeQuery) return null;
+		return itemSearch.options.length > 0
+			? 'Tick at least one stat to search'
+			: "We couldn't find anything to search for on this item";
+	});
+
 	// Items without a name of their own repeat the base type
 	const itemNames = $derived(
 		[...new Set([parsedItem.name, parsedItem.baseType])].filter((name) => name !== undefined)
@@ -55,16 +67,19 @@
 	const isSaved = $derived(
 		savedSearches.some((saved) => searchContents(saved.itemText, saved.settings) === contents)
 	);
-	const searchKey = $derived(`${league} ${contents}`);
-	// Results of an earlier search would show the wrong prices
-	const blockedTradeUrl = $derived(
-		blockedResults?.searchKey === searchKey ? blockedResults.url : null
-	);
 
-	// Changing the item, settings or league cancels a running search
+	// Browsers can only compress asynchronously
 	$effect(() => {
-		void searchKey;
-		return () => pendingSearch?.abort();
+		if (!tradeQuery || searchProblem) return;
+		let isCurrent = true;
+		void createTradeUrl(league, tradeQuery).then((url) => {
+			if (isCurrent) tradeUrl = url;
+		});
+		return () => {
+			isCurrent = false;
+			// The address of an earlier search would show the wrong prices
+			tradeUrl = null;
+		};
 	});
 
 	function searchContents(itemText: string, settings: SearchSettings) {
@@ -89,70 +104,6 @@
 		void loadStats();
 		savedSearches = loadSavedSearches();
 	});
-
-	async function handleSearch() {
-		blockedResults = null;
-
-		if (!itemSearch) {
-			error = 'Please paste an item first';
-			return;
-		}
-
-		loading = true;
-		error = null;
-		const { signal } = (pendingSearch = new AbortController());
-
-		try {
-			if (parsedItem.itemClass && !ITEM_CLASS_MAP[parsedItem.itemClass]) {
-				error = `Item type "${parsedItem.itemClass}" is not supported yet`;
-				return;
-			}
-
-			const query = buildTradeQuery(parsedItem, itemSearch, settings);
-
-			if (!query) {
-				error = 'No valid stats found to search for';
-				return;
-			}
-
-			const response = await fetch('/api/poe/search', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify({ query, league }),
-				signal
-			});
-
-			if (!response.ok) {
-				const errorData: { error?: string; retryAfter?: number } = await response.json();
-				if (response.status === 429) {
-					const wait = errorData.retryAfter ? `${errorData.retryAfter} seconds` : 'a moment';
-					throw new Error(`Too many requests. Please wait ${wait} and try again.`);
-				}
-				throw new Error(errorData.error || 'Search failed');
-			}
-
-			type SearchResponse = { id: string };
-			const data: SearchResponse = await response.json();
-
-			if (data.id) {
-				const tradeUrl = `https://www.pathofexile.com/trade2/search/${encodeURIComponent(league)}/${data.id}`;
-				const newWindow = window.open(tradeUrl, '_blank');
-				if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
-					blockedResults = { url: tradeUrl, searchKey };
-				}
-			} else {
-				throw new Error('No search ID returned');
-			}
-		} catch (err) {
-			if (signal.aborted) return;
-			error = err instanceof Error ? err.message : 'An error occurred';
-			console.error('Search error:', err);
-		} finally {
-			loading = false;
-		}
-	}
 
 	function formatItemText(text: string): string {
 		if (!text) return '';
@@ -194,7 +145,6 @@
 		itemText = text;
 		settings.ticked = [];
 		settings.minimums = {};
-		blockedResults = null;
 		showItemText = false;
 		if (statsStatus !== 'failed') error = null;
 	}
@@ -370,27 +320,23 @@
 				<div class={['footer', { failed: statsStatus === 'failed' }]}>
 					{#if hasItem || statsStatus === 'failed'}
 						<div class="actions">
-							{#if blockedTradeUrl}
+							{#if itemSearch && !searchProblem}
 								<a
 									class="search-button"
-									href={blockedTradeUrl}
+									href={tradeUrl}
 									target="_blank"
 									rel="noopener noreferrer external"
-									onclick={() => (blockedResults = null)}
 								>
-									Open results
+									Search on PoE Trade
 								</a>
 							{:else}
 								<button
 									class="search-button"
 									type="button"
-									onclick={statsStatus === 'failed' ? retryStats : handleSearch}
-									disabled={loading || statsStatus === 'loading'}
+									onclick={retryStats}
+									disabled={statsStatus !== 'failed'}
 								>
-									{#if loading}
-										<span class="spinner" aria-hidden="true"></span>
-										Searching…
-									{:else if statsStatus === 'loading'}
+									{#if statsStatus === 'loading'}
 										Loading item stats…
 									{:else if statsStatus === 'failed'}
 										Retry loading item stats
@@ -413,10 +359,8 @@
 						</div>
 					{/if}
 
-					{#if blockedTradeUrl}
-						<div class="notice" role="status">
-							Your browser blocked the popup. Use the button above to see the results.
-						</div>
+					{#if searchProblem}
+						<div class="notice" role="status">{searchProblem}</div>
 					{/if}
 				</div>
 			</div>
@@ -669,6 +613,9 @@
 	a.search-button {
 		color: var(--on-accent);
 		text-decoration: none;
+		transition:
+			background-color var(--transition-standard),
+			transform 160ms var(--ease-out);
 	}
 
 	.footer {
@@ -770,21 +717,6 @@
 
 		.save-button:hover {
 			background-color: var(--ui-hover-bg);
-		}
-	}
-
-	.spinner {
-		width: 1rem;
-		height: 1rem;
-		border: 2px solid currentColor;
-		border-right-color: transparent;
-		border-radius: 50%;
-		animation: spin 0.8s linear infinite;
-	}
-
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
 		}
 	}
 

@@ -262,7 +262,7 @@ export function buildTradeQuery(
 		});
 
 	const category = item.itemClass && ITEM_CLASS_MAP[item.itemClass];
-	const filters: SearchQuery['query']['filters'] = {
+	const filters: SearchQuery['filters'] = {
 		type_filters: {
 			filters: {
 				...(category && { category: { option: category } }),
@@ -280,7 +280,7 @@ export function buildTradeQuery(
 	}
 
 	const mostFilters = toStatFilters(most);
-	const stats: SearchQuery['query']['stats'] = [
+	const stats: SearchQuery['stats'] = [
 		{ type: 'and', filters: toStatFilters(required), disabled: false }
 	];
 	if (mostFilters.length > 0) {
@@ -293,13 +293,10 @@ export function buildTradeQuery(
 	}
 
 	return {
-		query: {
-			status: { option: seller },
-			...(search.name && { name: search.name }),
-			...(search.type && { type: search.type }),
-			stats,
-			filters
-		},
-		sort: { price: 'asc' }
+		status: { option: seller },
+		...(search.name && { name: search.name }),
+		...(search.type && { type: search.type }),
+		stats,
+		filters
 	};
 }

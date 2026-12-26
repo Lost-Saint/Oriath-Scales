@@ -27,17 +27,17 @@ function search(item: ReturnType<typeof parseItemText>, settings: Settings = {})
 		combineResistances: true,
 		...settings
 	});
-	const request = buildTradeQuery(item, itemSearch, {
+	const query = buildTradeQuery(item, itemSearch, {
 		seller: 'available',
 		includeItemLevel: false,
 		...settings
 	});
 	return {
 		...itemSearch,
-		query: request?.query,
+		query,
 		description: describeAutoSearch(itemSearch),
-		required: request?.query.stats[0]?.filters,
-		most: request?.query.stats[1]
+		required: query?.stats[0]?.filters,
+		most: query?.stats[1]
 	};
 }
 
@@ -382,6 +382,6 @@ test('searches unidentified uniques by base type', () => {
 
 test('returns no query when a rare item has no known stats', () => {
 	const { query, skippedStats } = search({ rarity: 'Rare', stats: ['Some brand new modifier'] });
-	assert.equal(query, undefined);
+	assert.equal(query, null);
 	assert.deepEqual(skippedStats, ['Some brand new modifier']);
 });

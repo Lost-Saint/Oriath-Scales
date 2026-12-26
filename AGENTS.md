@@ -27,7 +27,7 @@ The rest of this document is meant to help you navigate the codebase and make ch
 - `src/routes` - the page and the API endpoints. Keep endpoints thin.
 - `src/lib/components` - Svelte UI. Components only display results.
 - `src/lib/utils` - item parsing, stat matching, query building and saved searches. Put logic here, where tests can import it.
-- `src/lib/server` - everything that calls Path of Exile, plus the rate limiter and the in-memory cache. The browser never gets this code.
+- `src/lib/server` - everything that calls Path of Exile, plus the in-memory cache. The browser never gets this code.
 - `src/lib/constants` - the map from item classes to trade categories.
 - `src/lib/types` - types shared by more than one file.
 - `src/styles` - global CSS and the color, font and size variables.
@@ -70,7 +70,7 @@ Most bugs here come from a change that works for one item and fails for others. 
 - For other fixes, proof is not automatically a permanent test. Zero new tests is valid.
 - Give user-visible changes one integrated pass in a real browser, at desktop and phone width. Walk the flow as a user using the feature. Check layout, visual hierarchy, and ergonomics, and fix anything rough until you are satisfied before handing back.
 - When you change the query, try it on the live trade API. Unit tests can't tell whether the trade site accepts it. Use a current item, because base types that left the game return a 400 error.
-- Wait at least 4 seconds between live searches, and send fewer than ten per change. The limit is per IP address, so `curl` and the dev server share it.
+- Wait at least 4 seconds between live searches, and send fewer than ten per change. The limit is per IP address, so `curl` and your browser share it.
 - Keep `curl`'s default user agent. Cloudflare blocks requests that pretend to be a browser.
 
 ## Taste

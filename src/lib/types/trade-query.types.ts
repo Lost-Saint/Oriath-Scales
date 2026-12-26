@@ -20,29 +20,26 @@ export interface StatFilter {
 type PropertyFilters = { filters: Record<string, { min: number }>; disabled: boolean };
 
 export interface SearchQuery {
-	query: {
-		status: { option: string };
-		stats: Array<{
-			type: 'and' | 'count';
-			/** For `count`: how many of the filters have to match. */
-			value?: { min: number };
-			filters: Array<StatFilter & { disabled: boolean }>;
-			disabled: boolean;
-		}>;
-		name?: string;
-		type?: string;
-		filters: {
-			type_filters: {
-				filters: {
-					category?: { option: string };
-					rarity?: { option: string };
-					ilvl?: { min: number };
-				};
-				disabled: boolean;
+	status: { option: string };
+	stats: Array<{
+		type: 'and' | 'count';
+		/** For `count`: how many of the filters have to match. */
+		value?: { min: number };
+		filters: Array<StatFilter & { disabled: boolean }>;
+		disabled: boolean;
+	}>;
+	name?: string;
+	type?: string;
+	filters: {
+		type_filters: {
+			filters: {
+				category?: { option: string };
+				rarity?: { option: string };
+				ilvl?: { min: number };
 			};
-			equipment_filters?: PropertyFilters;
-			map_filters?: PropertyFilters;
+			disabled: boolean;
 		};
+		equipment_filters?: PropertyFilters;
+		map_filters?: PropertyFilters;
 	};
-	sort: { price: string };
 }
