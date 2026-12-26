@@ -9,6 +9,11 @@ type TradeQueryResult = {
 	skippedStats: string[];
 };
 
+/** Requires about two thirds of the stats, since almost no other rare has all of the same ones. */
+function requiredMatches(statCount: number): number {
+	return Math.ceil((statCount * 2) / 3);
+}
+
 export function buildTradeQuery(
 	item: ParsedItem,
 	{ includeItemLevel }: { includeItemLevel: boolean }
@@ -20,13 +25,20 @@ export function buildTradeQuery(
 	};
 	const createQuery = (
 		identity: { name?: string; type?: string },
-		filters: StatFilter[]
+		filters: StatFilter[],
+		minMatches = filters.length
 	): SearchQuery => ({
 		query: {
 			status: { option: 'online' },
 			...identity,
 			stats: [
-				{ type: 'and', filters: filters.map((f) => ({ ...f, disabled: false })), disabled: false }
+				{
+					...(minMatches < filters.length
+						? { type: 'count', value: { min: minMatches } }
+						: { type: 'and' }),
+					filters: filters.map((filter) => ({ ...filter, disabled: false })),
+					disabled: false
+				}
 			],
 			filters: { type_filters: { filters: typeFilters, disabled: false } }
 		},
@@ -41,8 +53,9 @@ export function buildTradeQuery(
 	const skippedStats: string[] = [];
 	for (const stat of item.stats) {
 		const filter = buildStatFilter(stat);
-		if (filter) filters.push(filter);
-		else skippedStats.push(stat);
+		if (!filter) skippedStats.push(stat);
+		// Buyers can socket their own runes, so they don't make an item similar
+		else if (!filter.id.startsWith('rune.')) filters.push(filter);
 	}
 
 	// Normal items rarely have stats, so what they're worth comes from their base type
@@ -52,5 +65,8 @@ export function buildTradeQuery(
 		return { query: createQuery({ type }, filters), skippedStats };
 	}
 
-	return { query: filters.length > 0 ? createQuery({}, filters) : null, skippedStats };
+	return {
+		query: filters.length > 0 ? createQuery({}, filters, requiredMatches(filters.length)) : null,
+		skippedStats
+	};
 }
